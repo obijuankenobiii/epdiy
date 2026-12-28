@@ -26,15 +26,29 @@ LineQueue_t lq_init(int queue_len, int element_size) {
     queue.bufs = calloc(queue.size, sizeof(uint8_t*));
     assert(queue.bufs != NULL);
 
-    // 短队列（流式预填）只放 INTERNAL，不够直接 assert
+    // The S31 LCD path copies each queued line into the internal DMA bounce
+    // buffer before the peripheral consumes it. Its cached octal PSRAM is
+    // therefore safe for the producer queue and keeps the large 1216-pixel
+    // line store out of the internal heap. Keep the original internal-RAM
+    // allocation for every other EPDiy target.
+#if defined(CONFIG_IDF_TARGET_ESP32S31) && defined(RENDER_METHOD_LCD)
+    const uint32_t queue_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+#else
+    const uint32_t queue_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+#endif
     size_t line_q_bytes = 0;
     for (int i = 0; i < queue.size; i++) {
-        queue.bufs[i] = heap_caps_aligned_alloc(16, elem_buf_size, MALLOC_CAP_INTERNAL);
+        queue.bufs[i] = heap_caps_aligned_alloc(16, elem_buf_size, queue_caps);
         assert(queue.bufs[i] != NULL);
         line_q_bytes += (size_t)elem_buf_size;
     }
+#if defined(CONFIG_IDF_TARGET_ESP32S31) && defined(RENDER_METHOD_LCD)
+    ESP_LOGD("epd_dram", "line_q elems=%d×%d=%u B PSRAM", queue.size, elem_buf_size,
+             (unsigned)line_q_bytes);
+#else
     ESP_LOGD("epd_dram", "line_q elems=%d×%d=%u B INTERNAL", queue.size, elem_buf_size,
              (unsigned)line_q_bytes);
+#endif
 
     return queue;
 }

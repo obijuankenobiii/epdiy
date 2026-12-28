@@ -78,6 +78,7 @@ typedef dma_descriptor_t lcd_dma_desc_t;
 #if __has_include(<soc/lcd_periph.h>)
 #include <soc/lcd_periph.h>
 #endif
+#include <soc/gpio_sig_map.h>
 #include <soc/rmt_struct.h>
 
 #include "hal/gpio_hal.h"
@@ -204,6 +205,7 @@ typedef struct {
 
 static s3_lcd_t lcd = { 0 };
 static bool border_whitening=false;
+static bool start_pulse_parked=false;
 void epd_lcd_prime_white_border(bool enable) { border_whitening=enable; }
 int epd_lcd_white_border_pixels(void) { return lcd.config.white_border_pixels; }
 
@@ -237,6 +239,23 @@ static IRAM_ATTR void lcd_finish_frame_from_isr(void) {
 
 void epd_lcd_abort_frame(void) {
     lcd_finish_frame_from_isr();
+}
+
+void epd_lcd_start_pulse_hold_low(void) {
+    if (start_pulse_parked) return;
+    gpio_set_level(lcd.config.bus.start_pulse, 0);
+    // Match the Metalio vendor sequence: disconnect LCD_CAM/DE and leave the
+    // panel's XSTL pin on the GPIO output-low signal while asleep.
+    esp_rom_gpio_connect_out_signal(lcd.config.bus.start_pulse, SIG_GPIO_OUT_IDX, false, false);
+    start_pulse_parked = true;
+}
+
+void epd_lcd_start_pulse_restore(void) {
+    if (!start_pulse_parked) return;
+    gpio_hal_func_sel(&hal, lcd.config.bus.start_pulse, PIN_FUNC_GPIO);
+    gpio_set_direction(lcd.config.bus.start_pulse, GPIO_MODE_OUTPUT);
+    esp_rom_gpio_connect_out_signal(lcd.config.bus.start_pulse, LCD_PERIPH_PANEL.de_sig, false, false);
+    start_pulse_parked = false;
 }
 
 void epd_lcd_get_stream_stats(int* max_eof_gap_us,int* max_eof_work_us) {
@@ -635,6 +654,7 @@ static esp_err_t init_bus_gpio() {
     esp_rom_gpio_connect_out_signal(
         lcd.config.bus.start_pulse, LCD_PERIPH_PANEL.de_sig, false, false
     );
+    start_pulse_parked = false;
 
     gpio_config_t vsync_gpio_conf = {
         .mode = GPIO_MODE_OUTPUT,
@@ -662,6 +682,7 @@ static void deinit_bus_gpio() {
     gpio_reset_pin(lcd.config.bus.leh);
     gpio_reset_pin(lcd.config.bus.clock);
     gpio_reset_pin(lcd.config.bus.start_pulse);
+    start_pulse_parked = false;
     gpio_reset_pin(lcd.config.bus.stv);
 }
 
@@ -739,7 +760,7 @@ static void assign_lcd_parameters_from_config(
  * Allocate buffers for LCD driver operation.
  */
 static esp_err_t allocate_lcd_buffers() {
-    uint32_t dma_flags = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+    const uint32_t dma_flags = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
 
     /* AXI-GDMA burst=64 时 buffer 也按 64 对齐；AHB 描述符仍用 LCD_GDMA_DESC_ALIGN */
 #if defined(SOC_GDMA_TRIG_PERIPH_LCD0_BUS) && (SOC_GDMA_TRIG_PERIPH_LCD0_BUS == SOC_GDMA_BUS_AXI)
@@ -752,8 +773,7 @@ static esp_err_t allocate_lcd_buffers() {
     lcd.bb_behind_cache = true; // 内部 SRAM 也可能经 cache，与 esp_lcd RGB 一致
 #endif
     for (int i = 0; i < 2; i++) {
-        lcd.bounce_buffer[i] =
-            heap_caps_aligned_calloc(bb_align, 1, lcd.bb_size, dma_flags);
+        lcd.bounce_buffer[i] = heap_caps_aligned_calloc(bb_align, 1, lcd.bb_size, dma_flags);
         ESP_RETURN_ON_FALSE(lcd.bounce_buffer[i], ESP_ERR_NO_MEM, TAG, "install interrupt failed");
         if (lcd.bb_behind_cache) {
             esp_cache_msync(

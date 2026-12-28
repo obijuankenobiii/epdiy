@@ -7,7 +7,11 @@ static inline void epd_spatial_build(uint8_t* luts,const EpdWaveformPhases* phas
     for(int band=0;band<10;++band) for(int target=0;target<16;++target) for(int old=0;old<16;++old) {
         const int local=frame-band;
         int action=0;
-        if(local>=0 && local<phases->phases && !(target==15 && old==15))
+        // Keep the waveform's explicit white->white settling pulse. The
+        // Metalio text wipe uses it to remove residual ink from unchanged
+        // background pixels; skipping it lets tiny gray/black dots accumulate
+        // across successive page turns.
+        if(local>=0 && local<phases->phases)
             action=(phases->luts[(local*16+target)*4+old/4]>>(6-2*(old&3)))&3;
         luts[band*256+target*16+old]=action;
     }

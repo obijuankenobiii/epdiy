@@ -93,7 +93,11 @@ static void IRAM_ATTR handle_lcd_frame_done(RenderContext_t* ctx) {
 #ifndef EPD_MIN_PHASE_US
 #define EPD_MIN_PHASE_US 12000
 #endif
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+static int s_prefill_lines = 448;
+#else
 static int s_prefill_lines = 192;
+#endif
 static StaticSemaphore_t s_scan_lock_storage;
 static SemaphoreHandle_t s_scan_lock;
 
@@ -181,13 +185,12 @@ void lcd_do_update(RenderContext_t* ctx) {
         xTaskNotifyGive(ctx->feed_tasks[!xPortGetCoreID()]);
         xTaskNotifyGive(ctx->feed_tasks[xPortGetCoreID()]);
 
-        if (xSemaphoreTake(ctx->frame_done, pdMS_TO_TICKS(2000)) != pdTRUE) {
-            ESP_LOGE("epd_lcd", "LCD frame %d/%d timeout", k + 1, ctx->cycle_frames);
-            ctx->error |= EPD_DRAW_EMPTY_LINE_QUEUE;
-            cancel_scan(ctx);
-            xSemaphoreTake(ctx->frame_done, 0);
-        }
-
+        // The LCD is consuming the current phase while the producers finish
+        // preparing its remaining rows. Waiting for scan completion first
+        // serialized those two operations and added the feeder tail to every
+        // phase. Drain the producers first, then wait for the scan; this keeps
+        // the existing ownership and cancellation rules while allowing the
+        // two operations to overlap.
         for (int i = 0; i < NUM_RENDER_THREADS; i++) {
             if (xSemaphoreTake(ctx->feed_done_smphr[i], pdMS_TO_TICKS(2000)) != pdTRUE) {
                 ESP_LOGE("epd_lcd", "feed %d timeout @frame %d", i, k);
@@ -201,6 +204,13 @@ void lcd_do_update(RenderContext_t* ctx) {
                     abort();
                 }
             }
+        }
+
+        if (xSemaphoreTake(ctx->frame_done, pdMS_TO_TICKS(2000)) != pdTRUE) {
+            ESP_LOGE("epd_lcd", "LCD frame %d/%d timeout", k + 1, ctx->cycle_frames);
+            ctx->error |= EPD_DRAW_EMPTY_LINE_QUEUE;
+            cancel_scan(ctx);
+            xSemaphoreTake(ctx->frame_done, 0);
         }
 
         pace_phase(phase_start);

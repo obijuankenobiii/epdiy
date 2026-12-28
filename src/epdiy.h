@@ -117,6 +117,10 @@ enum EpdDrawMode {
     // 普通差分刷新屏蔽同色驱动，DU 允许保留黑→黑补黑。
     // 全刷、恢复、测试及调理动画不使用此标记。
     MODE_SKIP_UNCHANGED = 0x8000,
+    // Differential GL16 cleanup: reinforce pure-black targets using the
+    // waveform's existing black-driving phases, while leaving gray/white
+    // same-color pixels undriven.
+    MODE_EQUALIZE_BLACK = 0x10000,
 };
 
 /** Display software rotation.
@@ -497,7 +501,7 @@ const EpdGlyph* epd_get_glyph(const EpdFont* font, uint32_t code_point);
  *
  * @param area: The area to darken / lighten.
  * @param time: The time in us to apply voltage to each pixel.
- * @param color: 1: lighten, 0: darken.
+ * @param color: 1: lighten, 0: darken, 2: neutral (source data 0x00).
  */
 void epd_push_pixels(EpdRect area, short time, int color);
 
@@ -546,6 +550,7 @@ enum EpdDrawError epd_draw_base(
  * Lossless. Off by default.
  */
 void epd_set_leading_skip(bool enable);
+bool epd_get_leading_skip(void);
 /** Phases the last `epd_draw_base` skipped. */
 int epd_last_leading_skip(void);
 /** Idle phases the last `epd_draw_base` dropped from its end. */

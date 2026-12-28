@@ -148,6 +148,10 @@ void epd_set_leading_skip(bool enable) {
     s_leading_skip_enabled = enable;
 }
 
+bool epd_get_leading_skip(void) {
+    return s_leading_skip_enabled;
+}
+
 void epd_leading_skip_discard(void) {
     s_present_for = NULL;
 }
@@ -544,11 +548,16 @@ void epd_renderer_init(enum EpdInitOptions options) {
     if (display != NULL && display->bus_width == 16) {
         queue_len = max(queue_len, 64);
     }
-    // 流式预填约 127 行、两线程均分；128 行缓冲约 2～3ms，吃短毛刺（仍靠 panel busy 挡 WiFi）
-    // FreeInk: 104, not the vendor's 128. The 192-row prefill needs 96 slots per
-    // producer; the 24 rows saved per queue (~14.6 KB of internal RAM for both)
-    // pay for the light-sleep code the Metalio Plus standby needs.
+#if defined(CONFIG_IDF_TARGET_ESP32S31) && defined(RENDER_METHOD_LCD)
+    // The S31 Metalio queue data lives in cached PSRAM. Keep a larger cushion
+    // there to absorb the PSRAM/cache latency while retaining the internal DMA
+    // bounce buffers that feed the LCD peripheral.
+    queue_len = max(queue_len, 256);
+#else
+    // FreeInk: 104, not the vendor's 128. The 192-row prefill needs 96 slots
+    // per producer; the saved internal RAM is used by the standby path.
     queue_len = max(queue_len, 104);
+#endif
     ESP_LOGD("epd", "line queue len=%d threads=%d (stream prefill)", queue_len, NUM_RENDER_THREADS);
 
     if (render_context.conversion_lut == NULL) {

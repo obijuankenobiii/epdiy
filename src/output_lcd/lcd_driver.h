@@ -3,6 +3,8 @@
 void epd_lcd_get_stream_stats(int* max_eof_gap_us,int* max_eof_work_us);
 /** @brief 获取已停止扫描的最近一相 LCD 扫描耗时，单位为微秒。 */
 int epd_lcd_get_scan_time_us(void);
+/** @brief Read the most recent waveform phase cadence measurements, in microseconds. */
+void epd_lcd_get_timing(int* average, int* minimum, int* maximum);
 
 #include <driver/gpio.h>
 #include <stdbool.h>
@@ -56,6 +58,11 @@ int epd_lcd_white_border_pixels(void);
  * @brief 中止当前帧（停 LCD/GDMA），供超时路径使用
  */
 void epd_lcd_abort_frame();
+// Park the raw panel's horizontal start-pulse line before power is removed.
+// The Metalio Plus glass can drift gray if LCD_CAM remains connected to XSTL
+// while the TPS65185 rails are shut down.
+void epd_lcd_start_pulse_hold_low();
+void epd_lcd_start_pulse_restore();
 /**
  * Set the LCD pixel clock frequency in MHz.
  */

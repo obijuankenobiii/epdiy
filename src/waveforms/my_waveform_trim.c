@@ -4,6 +4,7 @@
 
 #include "my_waveform_trim.h"
 
+#include <esp_heap_caps.h>
 #include <string.h>
 
 #define MAX_PHASES 64
@@ -86,7 +87,18 @@ int my_waveform_trim(const EpdWaveformPhases* src, const my_waveform_trim_t* tri
     }
 
     const uint8_t(*data)[16][4] = (const uint8_t(*)[16][4])src->luts;
-    static trimmed_seq_t seqs[16][16];
+    // This is startup-only scratch space: keeping it in .bss permanently costs
+    // 17.4 KB of internal RAM on the S31. The generated LUT is copied to the
+    // caller's destination before this function returns, so PSRAM is safe here.
+    trimmed_seq_t* seqs = (trimmed_seq_t*)heap_caps_malloc(
+        sizeof(trimmed_seq_t) * 16 * 16, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (seqs == NULL) {
+        seqs = (trimmed_seq_t*)heap_caps_malloc(
+            sizeof(trimmed_seq_t) * 16 * 16, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if (seqs == NULL) {
+        return 0;
+    }
     int longest = 0;
 
     for (int to = 0; to < 16; to++) {
@@ -95,27 +107,30 @@ int my_waveform_trim(const EpdWaveformPhases* src, const my_waveform_trim_t* tri
             for (int f = 0; f < src->phases; f++) {
                 seq[f] = (uint8_t)lut_get(data, f, to, from);
             }
-            trim_one(seq, src->phases, to, trim, &seqs[to][from]);
-            if (seqs[to][from].len > longest) {
-                longest = seqs[to][from].len;
+            trimmed_seq_t* current = &seqs[to * 16 + from];
+            trim_one(seq, src->phases, to, trim, current);
+            if (current->len > longest) {
+                longest = current->len;
             }
         }
     }
 
     const int phases = longest + trim->hold;
     if (phases > src->phases) {
+        heap_caps_free(seqs);
         return 0;
     }
 
     memset(dst_data, 0, (size_t)phases * 16 * 4);
     for (int to = 0; to < 16; to++) {
         for (int from = 0; from < 16; from++) {
-            const trimmed_seq_t* t = &seqs[to][from];
+            const trimmed_seq_t* t = &seqs[to * 16 + from];
             const int start = longest - t->len;
             for (int i = 0; i < t->len; i++) {
                 lut_set(dst_data, start + i, to, from, t->seq[i]);
             }
         }
     }
+    heap_caps_free(seqs);
     return phases;
 }

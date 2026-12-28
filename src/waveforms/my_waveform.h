@@ -40,15 +40,24 @@ int my_waveform_tuned_set(const my_tuned_level_t levels[16]);
 void my_waveform_tuned_defaults(my_tuned_level_t levels[16]);
 // NULL until my_waveform_tuned_set() has succeeded.
 const EpdWaveform* my_waveform_tuned(void);
+// Experimental FastEPD-style 0/1/2 pass matrix. This is intentionally
+// separate from the normal waveform and is only installed by the Metalio
+// serial calibration console. rows are target gray levels, 0 = black and
+// 15 = white; each pass is 0 = neutral, 1 = darken, 2 = lighten.
+#define MY_WAVEFORM_MATRIX_MAX_PASSES 48
+int my_waveform_matrix_set(const uint8_t matrix[16][MY_WAVEFORM_MATRIX_MAX_PASSES], uint8_t passes);
+void my_waveform_matrix_reset(void);
+const EpdWaveform* my_waveform_matrix(void);
 // Sleep settling: two black-only phases and a hold; white/gray targets are untouched.
 const EpdWaveform* my_waveform_black_settle(void);
 // Extreme: 30-phase, 8-gray GL only; GC uses the 16-gray profiles.
 const EpdWaveform* my_waveform_gray8(void);
 const EpdWaveform* my_waveform_short_du(void);
 /**
- * @brief 获取快速档普通局刷使用的十四相 DU 波形
+ * @brief Fast DU: one 20-phase old->new transition table.
  */
 const EpdWaveform* my_waveform_fast_du(void);
+const EpdWaveform* my_waveform_fast_du_clean(void);
 // Binary wipe + reveal: band in target index, old/new binary flags in source.
 const EpdWaveform* my_waveform_wipe_reveal(void);
 const EpdWaveform* my_waveform_wipe_reveal_short(void);
