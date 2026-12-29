@@ -47,6 +47,9 @@ typedef void (*frame_done_func_t)(void*);
 
 void epd_lcd_init(const LcdEpdConfig_t* config, int display_width, int display_height);
 void epd_lcd_deinit();
+// Between completed frames only: drive bus pads low or restore their routes.
+// Keeps LCD/RMT/DMA resources and waveform state intact.
+void epd_lcd_park_io(bool parked);
 void epd_lcd_frame_done_cb(frame_done_func_t, void* payload);
 void epd_lcd_line_source_cb(line_cb_func_t, void* payload);
 void epd_lcd_start_frame();

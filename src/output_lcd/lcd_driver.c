@@ -370,6 +370,29 @@ static void ckv_rmt_build_signal() {
 /**
  * Configure the RMT peripheral for use as the CKV clock.
  */
+static void connect_ckv_gpio() {
+#if EPD_LCD_PROBE_PCLK_ON_PAD && defined(CONFIG_IDF_TARGET_ESP32S31)
+    // GPIO40 是 LCD_PCLK 专用脚，也是板级 CKV。诊断时让出 CKV，改走 IOMUX 出像素时钟。
+    const soc_lcd_rgb_iomux_desc_t* iomux = &soc_lcd_rgb_iomux_descs[0];
+    esp_err_t mux = gpio_iomux_output(iomux->pclk_pin.gpio_num, iomux->pclk_pin.func);
+    ESP_LOGI(TAG, "PROBE PCLK IOMUX GPIO%d (CKV off) %s — 蓝线看 20MHz",
+             iomux->pclk_pin.gpio_num, esp_err_to_name(mux));
+#else
+    gpio_hal_func_sel(&hal, lcd.config.bus.ckv, PIN_FUNC_GPIO);
+    gpio_set_direction(lcd.config.bus.ckv, GPIO_MODE_OUTPUT);
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+    esp_rom_gpio_connect_out_signal(
+        lcd.config.bus.ckv, soc_rmt_signals[0].channels[RMT_CKV_CHAN].tx_sig, false, 0
+    );
+#else
+    esp_rom_gpio_connect_out_signal(
+        lcd.config.bus.ckv, rmt_periph_signals.groups[0].channels[RMT_CKV_CHAN].tx_sig, false, 0
+    );
+#endif
+#endif
+
+}
+
 static void init_ckv_rmt() {
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
     // IDF6 / S31：RMT 不在 shared_periph_module 列表，改用 LL 总线时钟
@@ -417,24 +440,8 @@ static void init_ckv_rmt() {
 
     rmt_ll_tx_enable_loop(&RMT, RMT_CKV_CHAN, true);
 
-#if EPD_LCD_PROBE_PCLK_ON_PAD && defined(CONFIG_IDF_TARGET_ESP32S31)
-    // GPIO40 是 LCD_PCLK 专用脚，也是板级 CKV。诊断时让出 CKV，改走 IOMUX 出像素时钟。
-    const soc_lcd_rgb_iomux_desc_t* iomux = &soc_lcd_rgb_iomux_descs[0];
-    esp_err_t mux = gpio_iomux_output(iomux->pclk_pin.gpio_num, iomux->pclk_pin.func);
-    ESP_LOGI(TAG, "PROBE PCLK IOMUX GPIO%d (CKV off) %s — 蓝线看 20MHz",
-             iomux->pclk_pin.gpio_num, esp_err_to_name(mux));
-#else
-    gpio_hal_func_sel(&hal, lcd.config.bus.ckv, PIN_FUNC_GPIO);
-    gpio_set_direction(lcd.config.bus.ckv, GPIO_MODE_OUTPUT);
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
-    esp_rom_gpio_connect_out_signal(
-        lcd.config.bus.ckv, soc_rmt_signals[0].channels[RMT_CKV_CHAN].tx_sig, false, 0
-    );
-#else
-    esp_rom_gpio_connect_out_signal(
-        lcd.config.bus.ckv, rmt_periph_signals.groups[0].channels[RMT_CKV_CHAN].tx_sig, false, 0
-    );
-#endif
+    connect_ckv_gpio();
+#if !EPD_LCD_PROBE_PCLK_ON_PAD || !defined(CONFIG_IDF_TARGET_ESP32S31)
     ESP_LOGI(TAG, "CKV RMT src=%uHz div=%u → %uHz", (unsigned)src_hz,
              (unsigned)chan_div, (unsigned)(src_hz / chan_div));
 #endif
@@ -708,6 +715,30 @@ static void deinit_bus_gpio() {
     gpio_reset_pin(lcd.config.bus.stv);
 }
 
+// Only pad routing changes between completed draws. DMA, RMT, queues and
+// buffers remain allocated; waveform tables and scan timings are untouched.
+static bool lcd_io_parked;
+static void park_gpio_low(gpio_num_t pin) {
+    gpio_reset_pin(pin);
+    gpio_set_level(pin, 0);
+    gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+    gpio_set_pull_mode(pin, GPIO_FLOATING);
+}
+
+void epd_lcd_park_io(bool parked) {
+    if (parked == lcd_io_parked) return;
+    if (parked) {
+        for (int i = 0; i < lcd.config.bus_width; ++i) park_gpio_low(lcd.config.bus.data[i]);
+        const gpio_num_t controls[] = {lcd.config.bus.clock, lcd.config.bus.ckv, lcd.config.bus.leh,
+                                      lcd.config.bus.start_pulse, lcd.config.bus.stv};
+        for (unsigned i = 0; i < sizeof(controls) / sizeof(controls[0]); ++i) park_gpio_low(controls[i]);
+    } else {
+        ESP_ERROR_CHECK(init_bus_gpio());
+        connect_ckv_gpio();
+    }
+    lcd_io_parked = parked;
+}
+
 /**
  * Check if the PSRAM cache is properly configured.
  */
@@ -969,6 +1000,7 @@ static void deinit_lcd_peripheral() {
  * Configure the LCD driver for epdiy.
  */
 void epd_lcd_init(const LcdEpdConfig_t* config, int display_width, int display_height) {
+    lcd_io_parked = false;
     esp_err_t ret = ESP_OK;
     assign_lcd_parameters_from_config(config, display_width, display_height);
 
@@ -1003,6 +1035,7 @@ err:
  * Deinitializue the LCD driver, i.e., free resources and peripherals.
  */
 void epd_lcd_deinit() {
+    lcd_io_parked = false;
     epd_lcd_line_source_cb(NULL, NULL);
 
     deinit_bus_gpio();

@@ -21,8 +21,14 @@ const EpdWaveform* my_waveform_short_du(void);
 /** @brief 获取快速档普通局刷使用的十四相 DU 波形 */
 const EpdWaveform* my_waveform_fast_du(void);
 
-// Complete DU extended to 24 phases; preserves the vendor's closing phases.
+// Original DU extended to 24 phases; unchanged endpoints and tail stay neutral.
 const EpdWaveform* my_waveform_strong_du(void);
+
+// Original 20-phase vendor DU for B/W targets; no added endpoint pulses.
+const EpdWaveform* my_waveform_vendor_du(void);
+
+// Preferred c61789a cleanup: original 20-phase white/black conditioning.
+const EpdWaveform* my_waveform_conditioned_du(void);
 
 /** @brief 获取黑白切页的条带擦白与重绘波形 */
 const EpdWaveform* my_waveform_wipe_reveal(void);

@@ -19,9 +19,9 @@ static int action(const EpdWaveformPhases* phases,int frame,int to,int old) {
     return (phases->luts[(frame*16+to)*4+old/4]>>(6-2*(old&3)))&3;
 }
 int main(void) {
-    my_waveform_init();
     const EpdWaveform* strong=my_waveform_strong_du();
-    const EpdWaveformPhases* du=mode(&MY_WAVEFORM,1),*extended=mode(strong,1);
+    my_waveform_init();
+    const EpdWaveformPhases* du=mode(my_waveform_vendor_du(),1),*extended=mode(strong,1);
     assert(strong->num_modes==1 && extended && extended->phases==24 && du->phases==20);
     assert(!mode(strong,2) && !mode(strong,5) && my_waveform_strong_du()==strong);
     assert(memcmp(extended->luts,du->luts,18*64)==0);
@@ -36,13 +36,26 @@ int main(void) {
         toward_white+=action(extended,f,15,0)==2;
     }
     assert(toward_black==22 && toward_white==22);
+    // Extra drive reaches every changed gray-to-endpoint transition, while
+    // unchanged pixels and the final two phases receive no added bias.
+    for(int old=0;old<16;++old)for(int to=0;to<=15;to+=15) {
+        int base=0,boosted=0;
+        for(int f=0;f<20;++f)base+=action(du,f,to,old)!=0;
+        for(int f=0;f<24;++f)boosted+=action(extended,f,to,old)!=0;
+        assert(boosted==base+(old==to?0:4));
+    }
+    for(int f=0;f<24;++f)
+        assert(action(extended,f,0,0)==0 && action(extended,f,15,15)==0);
+    for(int to=0;to<16;++to)for(int old=0;old<16;++old)
+        assert(action(extended,22,to,old)==0 && action(extended,23,to,old)==0);
+    assert(mode(&MY_WAVEFORM,1)->phases==20);
     assert(mode(&MY_WAVEFORM,2)->phases==48 && mode(&MY_WAVEFORM,5)->phases==48);
     assert(mode(my_waveform_fast_du(),1)->phases==14);
     assert(mode(my_waveform_short_du(),1)->phases==8);
     const int expected_wipe_phases[]={68,57,45};
     for(int speed=0;speed<3;++speed)
         assert(mode(my_waveform_wipe_gl(speed),5)->phases==expected_wipe_phases[speed]);
-    puts("Fast DU24: all 256 transitions match the 20-phase source plus four driving phases; closing phases, GC/GL and AA profiles preserved");
+    puts("Fast DU24: four extra drive phases for every changed endpoint; unchanged pixels and final two phases neutral; GC/GL and AA profiles preserved");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='fast-du24-') as directory:

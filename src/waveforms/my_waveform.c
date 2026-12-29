@@ -74,8 +74,9 @@ static void complete_du_build(void) {
     }
 }
 
-// Extend only ordinary Fast DU. The 20-phase source and the AA wipe profiles
-// remain unchanged. Repeat phase 17 before the two original closing phases.
+// Extend only changed-pixel driving in ordinary Fast DU. Repeat the original
+// vendor phase 17 four times, preserving neutral unchanged endpoints and both
+// neutral closing phases. Complete-DU black reinforcement and AA stay separate.
 static uint8_t s_strong_du_data[24][16][4];
 static const EpdWaveformPhases s_strong_du_phases = {
     .phases = 24, .phase_times = NULL, .luts = (const uint8_t*)s_strong_du_data,
@@ -94,11 +95,93 @@ const EpdWaveform* my_waveform_strong_du(void) {
     if (!initialized) {
         for (int frame = 0; frame < 24; ++frame) {
             const int source = frame < 18 ? frame : frame < 22 ? 17 : frame - 4;
-            memcpy(s_strong_du_data[frame], s_du_data[source], sizeof(s_strong_du_data[frame]));
+            memcpy(s_strong_du_data[frame], my_du_25_0_data[source], sizeof(s_strong_du_data[frame]));
         }
         initialized = true;
     }
     return &s_strong_du_waveform;
+}
+
+// Original 20-phase DU reference. The stronger ordinary Fast profile above
+// extends only its changed-pixel drive, retaining these neutral endpoints/tail.
+static const EpdWaveformMode* s_vendor_du_modes[] = { &my_wm_du };
+static const EpdWaveform s_vendor_du_waveform = {
+    .num_modes = 1, .num_temp_ranges = 1,
+    .mode_data = s_vendor_du_modes, .temp_intervals = my_waveform_intervals,
+};
+const EpdWaveform* my_waveform_vendor_du(void) {
+    return &s_vendor_du_waveform;
+}
+
+// Restore the preferred c61789a cleanup exactly in a separate Fast profile.
+// GC/GL, AA and current board power/sleep handling remain independent.
+static uint8_t s_conditioned_du_data[MY_FULL_DU_FRAMES][16][4];
+static const EpdWaveformPhases s_conditioned_du_phases = {
+    .phases = MY_FULL_DU_FRAMES, .phase_times = NULL, .luts = (const uint8_t*)s_conditioned_du_data,
+};
+static const EpdWaveformPhases* s_conditioned_du_ranges[] = { &s_conditioned_du_phases };
+static const EpdWaveformMode s_conditioned_du_mode = {
+    .type = 1, .temp_ranges = 1, .range_data = s_conditioned_du_ranges,
+};
+static const EpdWaveformMode* s_conditioned_du_modes[] = { &s_conditioned_du_mode };
+static const EpdWaveform s_conditioned_du_waveform = {
+    .num_modes = 1, .num_temp_ranges = 1,
+    .mode_data = s_conditioned_du_modes, .temp_intervals = my_waveform_intervals,
+};
+static inline void lut_set(uint8_t (*data)[16][4], int f, int to, int from, int action) {
+    const uint8_t shift = (uint8_t)(6 - 2 * (from % 4));
+    const uint8_t mask = (uint8_t)(3u << shift);
+    uint8_t* cell = &data[f][to][from / 4];
+    *cell = (uint8_t)((*cell & (uint8_t)~mask) | ((uint8_t)action << shift));
+}
+
+static void conditioned_du_build(void) {
+    memset(s_conditioned_du_data, 0, sizeof(s_conditioned_du_data));
+    for (int to = 0; to < 16; to++) {
+        const int to_bin = to < 8 ? 0 : 15;
+        for (int from = 0; from < 16; from++) {
+            for (int f = 0; f < MY_FULL_DU_FRAMES; f++) {
+                const int action = lut_get(my_du_25_0_data, f, to_bin, from);
+                if (action != 0) {
+                    lut_or(s_conditioned_du_data, f, to, from, action);
+                }
+            }
+        }
+    }
+    // White backgrounds need more conditioning than the vendor DU table
+    // gives them on this panel. Fill only neutral even phases for every
+    // white-ending transition; existing vendor darken/lighten actions are
+    // never replaced. This increases white cleanup without adding phases or
+    // starting a second refresh.
+    for (int to = 8; to < 16; ++to) {
+        for (int from = 0; from < 16; ++from) {
+            for (int f = 0; f < MY_FULL_DU_FRAMES; f += 2) {
+                if (lut_get(s_conditioned_du_data, f, to, from) == 0) {
+                    lut_set(s_conditioned_du_data, f, to, from, 2);
+                }
+            }
+        }
+    }
+    // Condition unchanged endpoint pixels inside the same 20-phase DU
+    // waveform. The vendor table intentionally leaves same-color white and
+    // black neutral; that is what lets gray/black residue accumulate on the
+    // Metalio panel. Put the endpoint pulses at the beginning of the existing
+    // waveform, rather than appending a cleanup tail or submitting another
+    // frame. All other old-level -> endpoint transitions above remain the
+    // vendor transitions.
+    for (int f = 0; f < MY_FULL_DU_FRAMES; f += 4) {
+        lut_set(s_conditioned_du_data, f, 0, 0, 1);
+        lut_set(s_conditioned_du_data, f, 15, 15, 2);
+    }
+}
+
+const EpdWaveform* my_waveform_conditioned_du(void) {
+    static bool initialized;
+    if (!initialized) {
+        conditioned_du_build();
+        initialized = true;
+    }
+    return &s_conditioned_du_waveform;
 }
 
 // 白底 15→15 源表全保持：挂在已有往白推的一相上再推 1 帧

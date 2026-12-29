@@ -8,7 +8,9 @@
     "CloudZao waveform includes relocated from boards/common/display/epdiy/ to library include root; no waveform data or executable code changed.",
     "Spatial GL prepares packed output rows before each LCD scan in a temporary PSRAM frame; feeders only copy rows during DMA. Waveform tables, phase count, band delays and direction are unchanged.",
     "Spatial phase preparation reuses cached packed pixels for unchanged band action tables, computes horizontal spans once per phase, and compiles the preparation routine with O3; buffers start zeroed for a valid initial no-op cache.",
-    "A separate 24-phase ordinary Fast DU profile repeats phase 17 of the complete vendor DU table four additional times before its original closing phases 18/19. The original 20/14/8-phase tables, GC/GL and spatial AA profiles remain unchanged."
+    "A separate 24-phase ordinary Fast DU profile repeats phase 17 of the original immutable vendor DU table four additional times before its neutral closing phases 18/19. Extra drive affects changed endpoint pixels only; unchanged white and black remain neutral. Complete DU20/14/8, GC/GL and spatial AA profiles remain unchanged.",
+    "Ordinary Fast uses the exact 20-phase mac-ganibo/epdiy c61789ac1bcc18fa8fc749c9795b46956a371e1a cleanup with full-frame MODE_DU coverage. The appended-neutral-phase trial was removed after reported light-gray texture. Ten white-to-white and five black-to-black conditioning pulses are retained. Gray drift/texture remains unresolved; current PMIC, LCD shutdown, sleep and AA handling are unchanged.",
+    "A stopped-frame pad-only parking API drives LCD data/control and CKV pins low, then restores existing GPIO/IOMUX routes before TPS power-up, matching vendor start order. It retains LCD/RMT/DMA clocks, allocations, queues and waveform timings; no logic-supply cutoff or per-frame peripheral reinitialization is performed."
   ],
   "library_json_sha256": "19ce94b9bf42d65b77aa4d527b57d8419ae976283197c7a6fdc4f4545a9a9935",
   "files": [
@@ -295,12 +297,12 @@
     {
       "destination": "output_lcd/lcd_driver.c",
       "original_sha256": "37b83c0d2fc16e17fc7498249b1aca6f2bc87a3f6299c29b8fa91f9cd3700f2d",
-      "installed_sha256": "37b83c0d2fc16e17fc7498249b1aca6f2bc87a3f6299c29b8fa91f9cd3700f2d"
+      "installed_sha256": "544011f7a6662ef844e6a827214e0767dca05f079da7262f5c07099367682ecd"
     },
     {
       "destination": "output_lcd/lcd_driver.h",
       "original_sha256": "c7b6efd35901c6d5e75ec0ca91a0d5d7d1017e0ba60f43b056d61180a0ba27b0",
-      "installed_sha256": "c7b6efd35901c6d5e75ec0ca91a0d5d7d1017e0ba60f43b056d61180a0ba27b0"
+      "installed_sha256": "9ee9cfbf5a8ed20db38cc78fa21e42564f5e6f4a6cd9e7037f4e34653e7bb9c9"
     },
     {
       "destination": "output_lcd/render_lcd.c",
@@ -421,7 +423,7 @@
     {
       "destination": "waveforms/my_waveform.c",
       "original_sha256": "0fa7e582e74ca7d06d949ecdad819f9b74e8fbbdc1154959fc562ea31349bae8",
-      "installed_sha256": "80c30f3dab096b1fd028acb95a8753287333519d3920f924e31601b822e1ba05",
+      "installed_sha256": "fd128c99478e504d5325c9e5366a7cf4f7ec7954914b938f41ce90103b85f535",
       "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
       "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
       "source": "main/boards/common/display/epdiy/waveforms/my_waveform.c"
@@ -429,7 +431,7 @@
     {
       "destination": "waveforms/my_waveform.h",
       "original_sha256": "6418ce450bc94134f887c5bb536cdf1bd833339c4298d08324bac666ba4d2547",
-      "installed_sha256": "d4d8b584db27449e35898a3e5bbbccdc4dde109d3d138e2e1d80c0568b2bfd14",
+      "installed_sha256": "5c6d4ecdbfce3ae866dbe8decf031856fed974d6fc2657f528ac650ef813d09a",
       "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
       "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
       "source": "main/boards/common/display/epdiy/waveforms/my_waveform.h"
