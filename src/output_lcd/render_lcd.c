@@ -93,11 +93,7 @@ static void IRAM_ATTR handle_lcd_frame_done(RenderContext_t* ctx) {
 #ifndef EPD_MIN_PHASE_US
 #define EPD_MIN_PHASE_US 12000
 #endif
-#if defined(CONFIG_IDF_TARGET_ESP32S31)
-static int s_prefill_lines = 448;
-#else
 static int s_prefill_lines = 192;
-#endif
 static StaticSemaphore_t s_scan_lock_storage;
 static SemaphoreHandle_t s_scan_lock;
 
@@ -128,7 +124,7 @@ static bool start_scan(RenderContext_t* ctx) {
         return false;
     }
     epd_lcd_line_source_cb((line_cb_func_t)&retrieve_line_isr, ctx);
-    epd_lcd_start_frame();
+    epd_lcd_start_frame_at(ctx->scan_offset, ctx->lines_total);
     xSemaphoreGive(s_scan_lock);
     return true;
 }
@@ -185,12 +181,13 @@ void lcd_do_update(RenderContext_t* ctx) {
         xTaskNotifyGive(ctx->feed_tasks[!xPortGetCoreID()]);
         xTaskNotifyGive(ctx->feed_tasks[xPortGetCoreID()]);
 
-        // The LCD is consuming the current phase while the producers finish
-        // preparing its remaining rows. Waiting for scan completion first
-        // serialized those two operations and added the feeder tail to every
-        // phase. Drain the producers first, then wait for the scan; this keeps
-        // the existing ownership and cancellation rules while allowing the
-        // two operations to overlap.
+        if (xSemaphoreTake(ctx->frame_done, pdMS_TO_TICKS(2000)) != pdTRUE) {
+            ESP_LOGE("epd_lcd", "LCD frame %d/%d timeout", k + 1, ctx->cycle_frames);
+            ctx->error |= EPD_DRAW_EMPTY_LINE_QUEUE;
+            cancel_scan(ctx);
+            xSemaphoreTake(ctx->frame_done, 0);
+        }
+
         for (int i = 0; i < NUM_RENDER_THREADS; i++) {
             if (xSemaphoreTake(ctx->feed_done_smphr[i], pdMS_TO_TICKS(2000)) != pdTRUE) {
                 ESP_LOGE("epd_lcd", "feed %d timeout @frame %d", i, k);
@@ -204,13 +201,6 @@ void lcd_do_update(RenderContext_t* ctx) {
                     abort();
                 }
             }
-        }
-
-        if (xSemaphoreTake(ctx->frame_done, pdMS_TO_TICKS(2000)) != pdTRUE) {
-            ESP_LOGE("epd_lcd", "LCD frame %d/%d timeout", k + 1, ctx->cycle_frames);
-            ctx->error |= EPD_DRAW_EMPTY_LINE_QUEUE;
-            cancel_scan(ctx);
-            xSemaphoreTake(ctx->frame_done, 0);
         }
 
         pace_phase(phase_start);
@@ -322,6 +312,7 @@ void epd_push_pixels_lcd(RenderContext_t* ctx, short time, int color) {
     ctx->fault_reason = 0;
     ctx->current_frame = 0;
     ctx->lines_total = ctx->display_height;
+    ctx->scan_offset = 0;
     ctx->lines_consumed = 0;
     ctx->static_line_buffer = malloc(ctx->display_width / 4);
     assert(ctx->static_line_buffer != NULL);
@@ -382,6 +373,9 @@ lcd_calculate_frame(RenderContext_t* ctx, int thread_id) {
     for (l=thread_id; l<ctx->lines_total; l+=NUM_RENDER_THREADS) {
         if (atomic_load_explicit(&ctx->feed_cancelled, memory_order_acquire)) return;
         ctx->line_threads[l] = (uint8_t)thread_id;
+        // Stream line l carries image row scan_offset + l; queue bookkeeping
+        // stays in stream-line order.
+        const int row = ctx->scan_offset + l;
 
         // 预填够行后开扫，随后边扫边喂
         if (l == trigger_line) {
@@ -401,8 +395,8 @@ lcd_calculate_frame(RenderContext_t* ctx, int thread_id) {
             if (!start_scan(ctx)) return;
         }
 
-        if (l < min_y || l >= max_y
-            || (ctx->drawn_lines != NULL && !ctx->drawn_lines[l - area.y])) {
+        if (row < min_y || row >= max_y
+            || (ctx->drawn_lines != NULL && !ctx->drawn_lines[row - area.y])) {
             uint8_t* buf = NULL;
             int wait_iters = 0;
             while (buf == NULL) {
@@ -426,7 +420,7 @@ lcd_calculate_frame(RenderContext_t* ctx, int thread_id) {
             continue;
         }
 
-        const uint8_t* ptr = ptr_start + bytes_per_line * (l - min_y);
+        const uint8_t* ptr = ptr_start + bytes_per_line * (row - min_y);
 #if !CONFIG_IDF_TARGET_ESP32S31
         Cache_Start_DCache_Preload((uint32_t)ptr, ctx->display_width, 0);
 #endif
@@ -450,8 +444,7 @@ lcd_calculate_frame(RenderContext_t* ctx, int thread_id) {
             }
         }
 
-        if(ctx->spatial_luts) epd_spatial_line((const uint8_t*)lp,buf,ctx->display_width,
-            ctx->spatial_luts,ctx->spatial_bands,ctx->spatial_by_y,l);
+        if(ctx->spatial_frame) memcpy(buf,ctx->spatial_frame+row*(ctx->display_width/4),ctx->display_width/4);
         else ctx->lut_lookup_func(lp, buf, ctx->conversion_lut, ctx->display_width);
         epd_apply_line_mask_VE(buf, ctx->line_mask, ctx->display_width / 4);
         lq_commit(lq);

@@ -8,6 +8,7 @@
 #include "my_waveform_gc.h"
 #include "my_waveform_gl.h"
 #include "my_waveform_trim.h"
+#include "my_gray8_gc16.h"
 #include "my_gray8_gl16.h"
 
 #include <assert.h>
@@ -34,13 +35,6 @@ static const EpdWaveformTempInterval my_waveform_intervals[] = {
 
 static inline void lut_or(uint8_t (*data)[16][4], int f, int to, int from, int action) {
     data[f][to][from / 4] |= (uint8_t)(action << (6 - 2 * (from % 4)));
-}
-
-static inline void lut_set(uint8_t (*data)[16][4], int f, int to, int from, int action) {
-    const uint8_t shift = (uint8_t)(6 - 2 * (from % 4));
-    const uint8_t mask = (uint8_t)(3u << shift);
-    uint8_t* cell = &data[f][to][from / 4];
-    *cell = (uint8_t)((*cell & (uint8_t)~mask) | ((uint8_t)action << shift));
 }
 
 static inline int lut_get(const uint8_t (*data)[16][4], int f, int to, int from) {
@@ -74,31 +68,37 @@ static void complete_du_build(void) {
             }
         }
     }
-    // White backgrounds need more conditioning than the vendor DU table
-    // gives them on this panel. Fill only neutral even phases for every
-    // white-ending transition; existing vendor darken/lighten actions are
-    // never replaced. This increases white cleanup without adding phases or
-    // starting a second refresh.
-    for (int to = 8; to < 16; ++to) {
-        for (int from = 0; from < 16; ++from) {
-            for (int f = 0; f < MY_FULL_DU_FRAMES; f += 2) {
-                if (lut_get(s_du_data, f, to, from) == 0) {
-                    lut_set(s_du_data, f, to, from, 2);
-                }
-            }
+    // 在末尾四相为黑→黑补黑，不增加总相数。
+    for (int f = MY_FULL_DU_FRAMES - 4; f < MY_FULL_DU_FRAMES; ++f) {
+        lut_or(s_du_data, f, 0, 0, 1);
+    }
+}
+
+// Extend only ordinary Fast DU. The 20-phase source and the AA wipe profiles
+// remain unchanged. Repeat phase 17 before the two original closing phases.
+static uint8_t s_strong_du_data[24][16][4];
+static const EpdWaveformPhases s_strong_du_phases = {
+    .phases = 24, .phase_times = NULL, .luts = (const uint8_t*)s_strong_du_data,
+};
+static const EpdWaveformPhases* s_strong_du_ranges[] = { &s_strong_du_phases };
+static const EpdWaveformMode s_strong_du_mode = {
+    .type = 1, .temp_ranges = 1, .range_data = s_strong_du_ranges,
+};
+static const EpdWaveformMode* s_strong_du_modes[] = { &s_strong_du_mode };
+static const EpdWaveform s_strong_du_waveform = {
+    .num_modes = 1, .num_temp_ranges = 1,
+    .mode_data = s_strong_du_modes, .temp_intervals = my_waveform_intervals,
+};
+const EpdWaveform* my_waveform_strong_du(void) {
+    static bool initialized;
+    if (!initialized) {
+        for (int frame = 0; frame < 24; ++frame) {
+            const int source = frame < 18 ? frame : frame < 22 ? 17 : frame - 4;
+            memcpy(s_strong_du_data[frame], s_du_data[source], sizeof(s_strong_du_data[frame]));
         }
+        initialized = true;
     }
-    // Condition unchanged endpoint pixels inside the same 20-phase DU
-    // waveform. The vendor table intentionally leaves same-color white and
-    // black neutral; that is what lets gray/black residue accumulate on the
-    // Metalio panel. Put the endpoint pulses at the beginning of the existing
-    // waveform, rather than appending a cleanup tail or submitting another
-    // frame. All other old-level -> endpoint transitions above remain the
-    // vendor transitions.
-    for (int f = 0; f < MY_FULL_DU_FRAMES; f += 4) {
-        lut_set(s_du_data, f, 0, 0, 1);
-        lut_set(s_du_data, f, 15, 15, 2);
-    }
+    return &s_strong_du_waveform;
 }
 
 // 白底 15→15 源表全保持：挂在已有往白推的一相上再推 1 帧
@@ -181,234 +181,17 @@ const EpdWaveform* my_waveform_fast(void) {
     return s_fast_gc_phases.luts ? &s_fast_waveform : NULL;
 }
 
-// Reinforce both unchanged endpoints twice to reduce transition residue.
-static void gc16_reinforce_same_color(uint8_t (*data)[16][4], int frames) {
-    assert(frames >= 3);
-    for (int f = 0; f < frames; ++f) {
-        for (int gray = 0; gray < 16; ++gray) {
-            const int shift = 6 - 2 * (gray % 4);
-            data[f][gray][gray / 4] &= (uint8_t)~(3u << shift);
-        }
-    }
-    // Keep the final hold phase; intermediate grays receive no reinforcement.
-    lut_or(data, frames - 3, 0, 0, 1);
-    lut_or(data, frames - 2, 0, 0, 1);
-    lut_or(data, frames - 3, 15, 15, 2);
-    lut_or(data, frames - 2, 15, 15, 2);
-}
-
-// Shorten white-to-black by one phase and extend black-to-white by one phase.
-static void gc16_adjust_endpoint_transitions(uint8_t (*data)[16][4], int frames) {
-    for (int f = frames - 2; f >= 0; --f) {
-        if (lut_get(data, f, 0, 15) == 1) {
-            data[f][0][3] &= (uint8_t)~3u;
-            break;
-        }
-    }
-    for (int f = frames - 3; f >= 0; --f) {
-        if (lut_get(data, f, 15, 0) == 2 && lut_get(data, f + 1, 15, 0) == 0) {
-            lut_or(data, f + 1, 15, 0, 2);
-            break;
-        }
-    }
-}
-
-// --- tunable 16-level GC (see my_waveform.h) ---
-static EpdWaveformPhases s_tuned_phases = { .phases = 0 };
-static const EpdWaveformPhases* s_tuned_ranges[] = { &s_tuned_phases };
-static const EpdWaveformMode s_tuned_mode = {
-    .type = 2, .temp_ranges = 1, .range_data = s_tuned_ranges,
-};
-static const EpdWaveformMode* s_tuned_modes[] = { &s_tuned_mode };
-static const EpdWaveform s_tuned_waveform = {
-    .num_modes = 1, .num_temp_ranges = 1,
-    .mode_data = s_tuned_modes, .temp_intervals = my_waveform_intervals,
-};
-static uint8_t (*s_tuned_data)[16][4];
-
-const EpdWaveform* my_waveform_tuned(void) {
-    return s_tuned_phases.phases > 0 ? &s_tuned_waveform : NULL;
-}
-
-// --- experimental FastEPD-style matrix -----------------------------------
-// The FastEPD editor describes each target gray as a sequence of neutral,
-// darken, or lighten passes. EPDiy stores the same action for every source
-// gray that moves to that target. This deliberately lives beside, rather
-// than inside, the normal waveform profiles so a reboot or RESET restores
-// the production driver unchanged.
-static EpdWaveformPhases s_matrix_phases = { .phases = 0 };
-static const EpdWaveformPhases* s_matrix_ranges[] = { &s_matrix_phases };
-static const EpdWaveformMode s_matrix_mode = {
-    .type = 2, .temp_ranges = 1, .range_data = s_matrix_ranges,
-};
-static const EpdWaveformMode* s_matrix_modes[] = { &s_matrix_mode };
-static const EpdWaveform s_matrix_waveform = {
-    .num_modes = 1, .num_temp_ranges = 1,
-    .mode_data = s_matrix_modes, .temp_intervals = my_waveform_intervals,
-};
-static uint8_t (*s_matrix_data)[16][4] = NULL;
-
-const EpdWaveform* my_waveform_matrix(void) {
-    return s_matrix_phases.phases > 0 ? &s_matrix_waveform : NULL;
-}
-
-void my_waveform_matrix_reset(void) {
-    s_matrix_phases.phases = 0;
-}
-
-int my_waveform_matrix_set(const uint8_t matrix[16][MY_WAVEFORM_MATRIX_MAX_PASSES], uint8_t passes) {
-    if (!matrix || passes == 0 || passes > MY_WAVEFORM_MATRIX_MAX_PASSES) return 0;
-    if (!s_matrix_data) {
-        s_matrix_data = heap_caps_malloc(
-            (size_t)MY_WAVEFORM_MATRIX_MAX_PASSES * 16 * 4,
-            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!s_matrix_data) return 0;
-    }
-    memset(s_matrix_data, 0, (size_t)MY_WAVEFORM_MATRIX_MAX_PASSES * 16 * 4);
-    for (uint8_t f = 0; f < passes; ++f) {
-        for (uint8_t to = 0; to < 16; ++to) {
-            const uint8_t action = matrix[to][f];
-            if (action > 2) return 0;
-            if (action == 0) continue;
-            for (uint8_t from = 0; from < 16; ++from) {
-                if (from != to) lut_or(s_matrix_data, f, to, from, action);
-            }
-        }
-    }
-    s_matrix_phases.luts = (const uint8_t*)s_matrix_data;
-    s_matrix_phases.phases = passes;
-    return passes;
-}
-
-#define MY_TUNED_HOLD 2
-
-int my_waveform_tuned_set(const my_tuned_level_t levels[16]) {
-    if (levels == NULL) return 0;
-    // Stage one clears to white, stage two draws from white; each is as long
-    // as its longest transition.
-    const int white_top_up = levels[15].pull;
-    const int black_top_up = levels[15].black;
-    int clear_len = white_top_up > black_top_up ? white_top_up : black_top_up;
-    const bool overlap = levels[15].clear != 0;
-    int draw_len = black_top_up;
-    for (int level = 0; level < 15; ++level) {
-        if (levels[level].clear > clear_len) clear_len = levels[level].clear;
-        // Overlapped, black is always drawn inside the clearing stage (below).
-        if (overlap && level == 0) continue;
-        if (levels[level].black + levels[level].pull > draw_len) {
-            draw_len = levels[level].black + levels[level].pull;
-        }
-    }
-    // Overlapped, black is drawn ending with the clearing stage, so that stage
-    // must be at least as long as black's own sequence.
-    if (overlap && levels[0].black + levels[0].pull > clear_len) clear_len = levels[0].black + levels[0].pull;
-    const int phases = clear_len + draw_len + MY_TUNED_HOLD;
-    if (phases > MY_TUNED_MAX_PHASES) return 0;
-    if (!s_tuned_data) {
-        s_tuned_data = heap_caps_malloc(
-            (size_t)MY_TUNED_MAX_PHASES * 16 * 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!s_tuned_data) return 0;
-    }
-    memset(s_tuned_data, 0, (size_t)MY_TUNED_MAX_PHASES * 16 * 4);
-    // Top-ups run with the stage that drives the same way, ending with it.
-    // Overlapped, a pixel that was white is drawn inside the clearing stage.
-    for (int i = 0; i < white_top_up; ++i) lut_or(s_tuned_data, clear_len - 1 - i, 15, 15, 2);
-    for (int i = 0; i < black_top_up; ++i) {
-        lut_or(s_tuned_data, (overlap ? clear_len : clear_len + draw_len) - 1 - i, 0, 0, 1);
-    }
-    for (int to = 0; to < 16; ++to) {
-        for (int from = 0; from < 16; ++from) {
-            if (from == to) continue;
-            // Overlapped, a gray turning black is driven black from where it is,
-            // inside the clearing stage like a pixel that was white, instead of
-            // clearing first and redrawing in the second stage.
-            if (overlap && to == 0 && from != 15) {
-                const int length = levels[0].black + levels[0].pull;
-                int f = clear_len > length ? clear_len - length : 0;
-                for (int i = 0; i < levels[0].black; ++i) lut_or(s_tuned_data, f++, to, from, 1);
-                for (int i = 0; i < levels[0].pull; ++i) lut_or(s_tuned_data, f++, to, from, 2);
-                continue;
-            }
-            if (from != 15) {
-                // Clear, ending with the stage so everything turns white together.
-                int f = clear_len - levels[from].clear;
-                for (int i = 0; i < levels[from].clear; ++i) lut_or(s_tuned_data, f++, to, from, 2);
-            }
-            if (to != 15) {
-                const int length = levels[to].black + levels[to].pull;
-                int f = clear_len;
-                if (overlap && from == 15) f = clear_len > length ? clear_len - length : 0;
-                for (int i = 0; i < levels[to].black; ++i) lut_or(s_tuned_data, f++, to, from, 1);
-                for (int i = 0; i < levels[to].pull; ++i) lut_or(s_tuned_data, f++, to, from, 2);
-            }
-        }
-    }
-    s_tuned_phases.luts = (const uint8_t*)s_tuned_data;
-    s_tuned_phases.phases = phases;
-    return phases;
-}
-
-void my_waveform_tuned_defaults(my_tuned_level_t levels[16]) {
-    const EpdWaveformPhases* src = s_fast_gc_phases.luts ? &s_fast_gc_phases : &s_gc16_phases;
-    const uint8_t (*data)[16][4] = (const uint8_t (*)[16][4])src->luts;
-    memset(levels, 0, 16 * sizeof(levels[0]));
-    for (int level = 0; level < 15; ++level) {
-        int black = 0, pull = 0, clear = 0;
-        for (int f = 0; f < src->phases; ++f) {
-            // From white: every black push, and the white pushes that follow them.
-            const int draw = lut_get(data, f, level, 15);
-            if (draw == 1) black++;
-            if (draw == 2 && black > 0) pull++;
-            if (lut_get(data, f, 15, level) == 2) clear++;
-        }
-        levels[level].black = (uint8_t)black;
-        levels[level].pull = (uint8_t)pull;
-        levels[level].clear = (uint8_t)clear;
-    }
-    // Its unchanged white and black each get two frames (gc16_reinforce_same_color).
-    levels[15].pull = 2;
-    levels[15].black = 2;
-}
-
-// Two black-only settling phases and a final hold; other targets are untouched.
-static uint8_t s_black_settle_data[3][16][4];
-static const EpdWaveformPhases s_black_settle_phases = {
-    .phases = 3, .phase_times = NULL, .luts = (const uint8_t*)s_black_settle_data,
-};
-static const EpdWaveformPhases* s_black_settle_ranges[] = { &s_black_settle_phases };
-static const EpdWaveformMode s_black_settle_mode = {
-    .type = 2, .temp_ranges = 1, .range_data = s_black_settle_ranges,
-};
-static const EpdWaveformMode* s_black_settle_modes[] = { &s_black_settle_mode };
-static const EpdWaveform s_black_settle_waveform = {
-    .num_modes = 1, .num_temp_ranges = 1,
-    .mode_data = s_black_settle_modes, .temp_intervals = my_waveform_intervals,
-};
-static void black_settle_build(void) {
-    memset(s_black_settle_data, 0, sizeof(s_black_settle_data));
-    for (int f = 0; f < 2; ++f) {
-        for (int from = 0; from < 16; ++from) lut_or(s_black_settle_data, f, 0, from, 1);
-    }
-}
-const EpdWaveform* my_waveform_black_settle(void) { return &s_black_settle_waveform; }
-
 static void short_du_build(void);
-static void strong_du_build(void);
 static void wipe_build(void);
 
 void my_waveform_init(void) {
     static bool initialized;
     if (initialized) return;
     initialized = true;
-
-    black_settle_build();
     complete_du_build();
     short_du_build();
-    strong_du_build();
     wipe_build();
-
     memcpy(s_gc16_data, my_gc_25_0_data, sizeof(s_gc16_data));
-    gc16_adjust_endpoint_transitions(s_gc16_data, MY_FULL_GC16_FRAMES);
     memcpy(s_gl16_data, my_gl_25_0_data, sizeof(s_gl16_data));
     gl16_white_tick(s_gl16_data, MY_GL16_FRAMES);
 
@@ -426,8 +209,6 @@ void my_waveform_init(void) {
     const int gc = my_waveform_trim(&my_gc_25_0, &trim, data);
     const int gl = my_waveform_trim(&my_gl_25_0, &trim, data + MY_FULL_GC16_FRAMES);
     assert(gc == s_fast_gc_phases.phases);
-    gc16_reinforce_same_color(data, gc);
-    gc16_adjust_endpoint_transitions(data, gc);
     assert(gl == s_fast_gl_phases.phases);
     gl16_white_tick(data + MY_FULL_GC16_FRAMES, gl);
     s_fast_gc_phases.luts = (const uint8_t*)data;
@@ -473,23 +254,6 @@ static const EpdWaveform s_fast_du_waveform = {
     .mode_data=s_fast_du_modes, .temp_intervals=my_waveform_intervals,
 };
 const EpdWaveform* my_waveform_fast_du(void) { return &s_fast_du_waveform; }
-
-// Ordinary page turns need a stronger white erase than the animated text
-// profile. Keep this separate so the working text-AA waveform does not change.
-static uint8_t s_fast_du_clean_data[26][16][4];
-static const EpdWaveformPhases s_fast_du_clean_phases = {
-    .phases=26, .phase_times=NULL, .luts=(const uint8_t*)s_fast_du_clean_data,
-};
-static const EpdWaveformPhases* s_fast_du_clean_ranges[] = { &s_fast_du_clean_phases };
-static const EpdWaveformMode s_fast_du_clean_mode = {
-    .type=1, .temp_ranges=1, .range_data=s_fast_du_clean_ranges,
-};
-static const EpdWaveformMode* s_fast_du_clean_modes[] = { &s_fast_du_clean_mode };
-static const EpdWaveform s_fast_du_clean_waveform = {
-    .num_modes=1, .num_temp_ranges=1,
-    .mode_data=s_fast_du_clean_modes, .temp_intervals=my_waveform_intervals,
-};
-const EpdWaveform* my_waveform_fast_du_clean(void) { return &s_fast_du_clean_waveform; }
 // Binary page navigation: each band starts one phase later. The target nibble
 // holds the band, and the source nibble holds old/new binary flags. Index 15
 // keeps existing white pixels and the border undriven.
@@ -516,55 +280,33 @@ static const EpdWaveform s_reveal_short_waveform = {
 };
 const EpdWaveform* my_waveform_wipe_reveal_short(void) { return s_reveal_short_data ? &s_reveal_short_waveform : NULL; }
 const EpdWaveform* my_waveform_wipe_gl(int profile) {
-    static uint8_t (*data[4])[16][4];
-    static EpdWaveformPhases phases[4];
-    static const EpdWaveformPhases* ranges[4];
-    static EpdWaveformMode modes[4];
-    static const EpdWaveformMode* mode_ptrs[4];
-    static EpdWaveform waves[4];
-    const int slot=profile>=0 && profile<4 ? profile : 0;
+    enum { PROFILE_COUNT = 3 }; // 清晰、均衡、快速
+    static uint8_t (*data[PROFILE_COUNT])[16][4];
+    static EpdWaveformPhases phases[PROFILE_COUNT];
+    static const EpdWaveformPhases* ranges[PROFILE_COUNT];
+    static EpdWaveformMode modes[PROFILE_COUNT];
+    static const EpdWaveformMode* mode_ptrs[PROFILE_COUNT];
+    static EpdWaveform waves[PROFILE_COUNT];
+    const int slot=profile>=0 && profile<PROFILE_COUNT ? profile : 0;
     if(waves[slot].num_modes) return &waves[slot];
-    // Keep the three user-facing speeds materially different while keeping
-    // fast-pixel conditioning inside the same spatial wipe. The conditioning
-    // must not be a separate refresh: that creates a visible clean-then-wipe
-    // pause between pages.
-    const EpdWaveform* source = slot == 3
-        ? my_waveform_gray8()
-        : (slot == 0 ? &MY_WAVEFORM : (my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM));
+    const EpdWaveform* source=slot>=1 && my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
+    const int erase=slot>=2 ? 8 : MY_FULL_DU_FRAMES;
     const EpdWaveformPhases* gl=NULL;
     for(int m=0;m<source->num_modes;++m)
         if(source->mode_data[m]->type==5) gl=source->mode_data[m]->range_data[0];
     if(!gl || gl->phases>MY_FULL_GL16_FRAMES) return NULL;
-    data[slot]=heap_caps_malloc(gl->phases*16*4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    data[slot]=heap_caps_malloc((erase+gl->phases)*16*4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if(!data[slot]) return NULL;
-    memset(data[slot],0,gl->phases*16*4);
-    const EpdWaveform* cleanupWave = my_waveform_fast_du_clean();
-    const EpdWaveformPhases* cleanupPhases = cleanupWave ? cleanupWave->mode_data[0]->range_data[0] : NULL;
-    const uint8_t (*cleanupData)[16][4] = cleanupPhases
-        ? (const uint8_t (*)[16][4])cleanupPhases->luts
-        : (const uint8_t (*)[16][4])MY_WAVEFORM.mode_data[0]->range_data[0]->luts;
-    const int cleanupFrames = cleanupPhases ? cleanupPhases->phases : MY_WAVEFORM.mode_data[0]->range_data[0]->phases;
+    memset(data[slot],0,(erase+gl->phases)*16*4);
     for(int to=0;to<16;++to) for(int old=0;old<16;++old) {
+        for(int f=0;f<erase;++f)
+            lut_or(data[slot],f,to,old,lut_get(slot>=2 ? s_short_du_data : my_du_25_0_data,f,15,old));
         for(int f=0;f<gl->phases;++f) {
-            int action = lut_get((const uint8_t (*)[16][4])gl->luts, f, to, old);
-            // Keep the fast-pixel cleanup inside this same spatial wipe. It
-            // is restricted to the white background so gray AA text is not
-            // altered, and it is selected per phase instead of added as a
-            // separate refresh.
-            if (to == 15) {
-                const int cleanupFrame = (f * cleanupFrames) / gl->phases;
-                action = lut_get(cleanupData, cleanupFrame, to, old);
-                if (f == gl->phases - 1 && old != 15) action = 2;
-            }
-            // Target only the two residual cases that are not covered by
-            // the endpoint table. Do not drive every black pixel: that makes
-            // current text look alternately thin and thick.
-            if (f == gl->phases - 1 && to == 0 && old == 15) action = 1;
-            if (f == gl->phases - 1 && to == 15 && old == 15) action = 2;
-            lut_or(data[slot],f,to,old,action);
+            const int action=(gl->luts[(f*16+to)*4+3])&3; // source white (15)
+            lut_or(data[slot],erase+f,to,old,action);
         }
     }
-    phases[slot]=(EpdWaveformPhases){.phases=gl->phases,
+    phases[slot]=(EpdWaveformPhases){.phases=erase+gl->phases,
         .phase_times=NULL,.luts=(const uint8_t*)data[slot]};
     ranges[slot]=&phases[slot];
     modes[slot]=(EpdWaveformMode){.type=5,.temp_ranges=1,.range_data=&ranges[slot]};
@@ -607,25 +349,4 @@ static void short_du_build(void) {
     }
     for (int f=4;f<8;++f) lut_or(s_short_du_data,f,0,0,1);
     for (int f=10;f<14;++f) lut_or(s_fast_du_data,f,0,0,1);
-}
-
-static void strong_du_build(void) {
-    memset(s_fast_du_clean_data, 0, sizeof(s_fast_du_clean_data));
-    for (int to=0;to<16;++to) for (int from=0;from<16;++from) {
-        if (to == from) continue;
-        if (to < 8) {
-            for (int f=0;f<13;++f) lut_or(s_fast_du_clean_data,f,to,from,1);
-        } else {
-            // First use the complete vendor erase, then keep the white drive
-            // active for six more phases. This is still one DU refresh and is
-            // targeted only at pixels ending white.
-            for (int f=0;f<MY_FULL_DU_FRAMES;++f) {
-                const int action = lut_get(my_du_25_0_data, f, 15, from);
-                if (action) lut_or(s_fast_du_clean_data,f,to,from,action);
-            }
-            for (int f=18;f<24;++f) lut_or(s_fast_du_clean_data,f,to,from,2);
-        }
-    }
-    for (int f=10;f<14;++f) lut_or(s_fast_du_clean_data,f,0,0,1);
-    for (int f=20;f<24;++f) lut_or(s_fast_du_clean_data,f,15,15,2);
 }

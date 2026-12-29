@@ -69,7 +69,7 @@ void get_buffer_params(
     *pixels_per_byte = width_divider;
 }
 
-void IRAM_ATTR prepare_context_for_next_frame(RenderContext_t* ctx) {
+__attribute__((optimize("O3"))) void IRAM_ATTR prepare_context_for_next_frame(RenderContext_t* ctx) {
     int frame_time = DEFAULT_FRAME_TIME;
     if (ctx->phase_times != NULL) {
         frame_time = ctx->phase_times[ctx->current_frame];
@@ -84,7 +84,13 @@ void IRAM_ATTR prepare_context_for_next_frame(RenderContext_t* ctx) {
         = ctx->waveform->mode_data[ctx->waveform_index]->range_data[ctx->waveform_range];
 
     assert(ctx->lut_build_func != NULL);
-    if(ctx->spatial_luts) epd_spatial_build(ctx->spatial_luts,phases,ctx->current_frame);
+    if(ctx->spatial_luts) {
+        const uint16_t changed=epd_spatial_build(ctx->spatial_luts,phases,ctx->current_frame);
+        // Finish spatial conversion before DMA starts. During a scan the S31
+        // feeders only copy packed rows, avoiding per-pixel lookup underruns.
+        epd_spatial_prepare_frame(ctx->data_ptr,ctx->spatial_frame,ctx->display_width,
+            epd_height(),ctx->spatial_luts,ctx->spatial_bands,ctx->spatial_by_y,changed);
+    }
     else ctx->lut_build_func(ctx->conversion_lut, phases, ctx->current_frame);
 
     ctx->lines_prepared = 0;

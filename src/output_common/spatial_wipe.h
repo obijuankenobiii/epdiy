@@ -3,19 +3,20 @@
 #include <stdint.h>
 
 // Actual target/old gray pairs remain intact. Each band starts one phase later.
-static inline void epd_spatial_build(uint8_t* luts,const EpdWaveformPhases* phases,int frame) {
+static inline uint16_t epd_spatial_build(uint8_t* luts,const EpdWaveformPhases* phases,int frame) {
+    uint16_t changed=0;
     for(int band=0;band<10;++band) for(int target=0;target<16;++target) for(int old=0;old<16;++old) {
         const int local=frame-band;
         int action=0;
-        // Keep the waveform's explicit white->white settling pulse. The
-        // Metalio text wipe uses it to remove residual ink from unchanged
-        // background pixels; skipping it lets tiny gray/black dots accumulate
-        // across successive page turns.
-        if(local>=0 && local<phases->phases)
+        if(local>=0 && local<phases->phases && !(target==15 && old==15))
             action=(phases->luts[(local*16+target)*4+old/4]>>(6-2*(old&3)))&3;
-        luts[band*256+target*16+old]=action;
+        uint8_t* entry=luts+band*256+target*16+old;
+        if(*entry!=action)changed|=(uint16_t)(1u<<band);
+        *entry=action;
     }
+    return changed;
 }
+
 static inline void epd_spatial_bands(uint8_t* bands,int size,int reverse) {
     for(int i=0;i<size;++i) bands[i]=(reverse ? size-1-i : i)*10/size;
 }
@@ -57,6 +58,37 @@ static inline __attribute__((always_inline)) void epd_spatial_line(const uint8_t
             output[x/4]=(luts[bands[x]*256+input[x]]<<6)|
                 (luts[bands[x+1]*256+input[x+1]]<<4)|
                 (luts[bands[x+2]*256+input[x+2]]<<2)|luts[bands[x+3]*256+input[x+3]];
+            x+=4;
+        }
+    }
+}
+static inline void epd_spatial_prepare_frame(const uint8_t* input,uint8_t* output,int width,int height,
+                                           const uint8_t* luts,const uint8_t* bands,int by_y,uint16_t changed) {
+    if(!changed)return;
+    if(by_y) {
+        for(int row=0;row<height;++row)
+            if(changed&(1u<<bands[row]))
+                epd_spatial_span(input+row*width,output+row*(width/4),width/4,luts+bands[row]*256);
+        return;
+    }
+    // Work out horizontal spans once per phase, rather than for every row.
+    for(int x=0;x<width;) {
+        const int band=bands[x];
+        int end=x;
+        while(end+4<=width && bands[end]==band && bands[end+3]==band)end+=4;
+        if(end>x) {
+            if(changed&(1u<<band))
+                for(int row=0;row<height;++row)
+                    epd_spatial_span(input+row*width+x,output+row*(width/4)+x/4,(end-x)/4,luts+band*256);
+            x=end;
+        } else {
+            const unsigned mask=(1u<<bands[x])|(1u<<bands[x+1])|(1u<<bands[x+2])|(1u<<bands[x+3]);
+            if(changed&mask)for(int row=0;row<height;++row) {
+                const uint8_t* pixels=input+row*width+x;
+                output[row*(width/4)+x/4]=(luts[bands[x]*256+pixels[0]]<<6)|
+                    (luts[bands[x+1]*256+pixels[1]]<<4)|
+                    (luts[bands[x+2]*256+pixels[2]]<<2)|luts[bands[x+3]*256+pixels[3]];
+            }
             x+=4;
         }
     }

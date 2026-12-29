@@ -78,7 +78,6 @@ typedef dma_descriptor_t lcd_dma_desc_t;
 #if __has_include(<soc/lcd_periph.h>)
 #include <soc/lcd_periph.h>
 #endif
-#include <soc/gpio_sig_map.h>
 #include <soc/rmt_struct.h>
 
 #include "hal/gpio_hal.h"
@@ -201,11 +200,33 @@ typedef struct {
     /// The number of lines of the display
     int display_lines;
     int native_height;
+
+    // Rows this frame streams: frame_y0 gate rows are fast-skipped first,
+    // then frame_lines lines stream. A full frame is y0=0, lines=display_lines.
+    int frame_y0;
+    int frame_lines;
 } s3_lcd_t;
 
 static s3_lcd_t lcd = { 0 };
 static bool border_whitening=false;
-static bool start_pulse_parked=false;
+
+// Gate rows the driven segment's CKV start advances before the LCD's first
+// line pairs with a pulse. Today's full-frame start absorbs these pulses under
+// the STV reset; a windowed frame skips with the register live, so the skip
+// count subtracts them. Calibrate against a row-addressed pattern if the
+// window ever lands shifted.
+#define CKV_START_SLOP_LINES 1
+// Fast-skip gate pulse period: the panel needs >=1us high and low (E0470A14-AF).
+#define CKV_SKIP_PERIOD_US 2
+
+static uint32_t s_ckv_item_normal = 0;
+static uint32_t s_ckv_item_fast = 0;
+
+static void install_ckv_item(uint32_t item) {
+    volatile rmt_item32_t* rmt_mem_ptr = &(RMTMEM.chan[RMT_CKV_CHAN].data32[0]);
+    rmt_mem_ptr->val = item;
+    rmt_mem_ptr[1].val = 0;
+}
 void epd_lcd_prime_white_border(bool enable) { border_whitening=enable; }
 int epd_lcd_white_border_pixels(void) { return lcd.config.white_border_pixels; }
 
@@ -241,23 +262,6 @@ void epd_lcd_abort_frame(void) {
     lcd_finish_frame_from_isr();
 }
 
-void epd_lcd_start_pulse_hold_low(void) {
-    if (start_pulse_parked) return;
-    gpio_set_level(lcd.config.bus.start_pulse, 0);
-    // Match the Metalio vendor sequence: disconnect LCD_CAM/DE and leave the
-    // panel's XSTL pin on the GPIO output-low signal while asleep.
-    esp_rom_gpio_connect_out_signal(lcd.config.bus.start_pulse, SIG_GPIO_OUT_IDX, false, false);
-    start_pulse_parked = true;
-}
-
-void epd_lcd_start_pulse_restore(void) {
-    if (!start_pulse_parked) return;
-    gpio_hal_func_sel(&hal, lcd.config.bus.start_pulse, PIN_FUNC_GPIO);
-    gpio_set_direction(lcd.config.bus.start_pulse, GPIO_MODE_OUTPUT);
-    esp_rom_gpio_connect_out_signal(lcd.config.bus.start_pulse, LCD_PERIPH_PANEL.de_sig, false, false);
-    start_pulse_parked = false;
-}
-
 void epd_lcd_get_stream_stats(int* max_eof_gap_us,int* max_eof_work_us) {
     *max_eof_gap_us=(int)lcd.eof_dt_max_us;
     *max_eof_work_us=(int)lcd.eof_work_max_us;
@@ -273,7 +277,7 @@ static IRAM_ATTR bool fill_bounce_buffer(uint8_t* buffer) {
     for (int i = 0; i < BOUNCE_BUF_LINES; i++) {
         // 8bit 时 dummy 占前 1 字节；仍走 line_source 以免队列饿死。
         int buffer_offset = i * (lcd.line_bytes + lcd.dummy_bytes) + (lcd.dummy_bytes % 2);
-        if (lcd.lines_fed >= (size_t)lcd.display_lines) {
+        if (lcd.lines_fed >= (size_t)lcd.frame_lines) {
             memset(&buffer[buffer_offset], 0x00, lcd.line_bytes);
             continue;
         }
@@ -289,7 +293,7 @@ static IRAM_ATTR bool fill_bounce_buffer(uint8_t* buffer) {
             line[b] = (b & 1) ? 0x00 : 0x01;
         }
 #endif
-        epd_filter_white_border(&buffer[buffer_offset],(int)lcd.lines_fed,
+        epd_filter_white_border(&buffer[buffer_offset],lcd.frame_y0 + (int)lcd.lines_fed,
             lcd.line_bytes,lcd.native_height,lcd.config.white_border_pixels,border_whitening);
         lcd.lines_fed += 1;
     }
@@ -305,20 +309,31 @@ static IRAM_ATTR bool fill_bounce_buffer(uint8_t* buffer) {
     return task_awoken;
 }
 
-static void start_ckv_cycles(int cycles) {
+// start_ckv_cycles with a chosen pulse shape: the fast item advances the gate
+// register across undriven rows. The item is installed only after the channel
+// stops, never mid-flight.
+static void start_ckv_cycles(int cycles);
+
+static void start_ckv_cycles_item(int cycles, uint32_t item) {
 #if EPD_LCD_PROBE_PCLK_ON_PAD && defined(CONFIG_IDF_TARGET_ESP32S31)
     (void)cycles;
+    (void)item;
     return;
 #endif
     if (cycles < 1) {
         return;
     }
     rmt_ll_tx_stop(&RMT, RMT_CKV_CHAN);
+    install_ckv_item(item);
     rmt_ll_tx_enable_loop_count(&RMT, RMT_CKV_CHAN, true);
     rmt_ll_tx_enable_loop_autostop(&RMT, RMT_CKV_CHAN, true);
     rmt_ll_tx_set_loop_count(&RMT, RMT_CKV_CHAN, cycles);
     rmt_ll_tx_reset_pointer(&RMT, RMT_CKV_CHAN);
     rmt_ll_tx_start(&RMT, RMT_CKV_CHAN);
+}
+
+static void start_ckv_cycles(int cycles) {
+    start_ckv_cycles_item(cycles, s_ckv_item_normal);
 }
 
 /**
@@ -335,12 +350,21 @@ static void ckv_rmt_build_signal() {
     high=max(minimum,min(high,period-minimum));
     const int low=period-high;
 
-    volatile rmt_item32_t* rmt_mem_ptr = &(RMTMEM.chan[RMT_CKV_CHAN].data32[0]);
-    rmt_mem_ptr->duration0 = high;
-    rmt_mem_ptr->level0 = 1;
-    rmt_mem_ptr->duration1 = low;
-    rmt_mem_ptr->level1 = 0;
-    rmt_mem_ptr[1].val = 0;
+    const rmt_item32_t item = {
+        .duration0 = high, .level0 = 1, .duration1 = low, .level1 = 0
+    };
+    s_ckv_item_normal = item.val;
+
+    // Fast-skip item: the shortest pulse the gate accepts, for advancing the
+    // register across rows the frame does not drive.
+    const int fast_high = minimum;
+    const rmt_item32_t fast = {
+        .duration0 = fast_high, .level0 = 1,
+        .duration1 = max(minimum, (int)(((uint64_t)CKV_SKIP_PERIOD_US*lcd.ckv_tick_hz+500000)/1000000) - fast_high),
+        .level1 = 0
+    };
+    s_ckv_item_fast = fast.val;
+    install_ckv_item(s_ckv_item_normal);
 }
 
 /**
@@ -445,7 +469,7 @@ __attribute__((optimize("O3"))) IRAM_ATTR static void lcd_isr(void* args) {
     }
 
     if (intr_status & LCD_LL_EVENT_VSYNC_END) {
-        int batches_needed = (lcd.display_lines + LINE_BATCH - 1) / LINE_BATCH;
+        int batches_needed = (lcd.frame_lines + LINE_BATCH - 1) / LINE_BATCH;
         if (batches_needed < 1) {
             batches_needed = 1;
         }
@@ -455,7 +479,7 @@ __attribute__((optimize("O3"))) IRAM_ATTR static void lcd_isr(void* args) {
         // DMA EOF 只表示数据进入 LCD 缓冲；末批须等扫描完成再停机。
         if (completed_batches < (size_t)batches_needed) {
             const int lines_done = (int)completed_batches * LINE_BATCH;
-            const int lines_left = lcd.display_lines - lines_done;
+            const int lines_left = lcd.frame_lines - lines_done;
             const int next_lines = min(LINE_BATCH, lines_left);
             const bool next_is_last = completed_batches + 1 >= (size_t)batches_needed;
             const int tail_lines = next_is_last ? 10 : 1;
@@ -654,7 +678,6 @@ static esp_err_t init_bus_gpio() {
     esp_rom_gpio_connect_out_signal(
         lcd.config.bus.start_pulse, LCD_PERIPH_PANEL.de_sig, false, false
     );
-    start_pulse_parked = false;
 
     gpio_config_t vsync_gpio_conf = {
         .mode = GPIO_MODE_OUTPUT,
@@ -682,7 +705,6 @@ static void deinit_bus_gpio() {
     gpio_reset_pin(lcd.config.bus.leh);
     gpio_reset_pin(lcd.config.bus.clock);
     gpio_reset_pin(lcd.config.bus.start_pulse);
-    start_pulse_parked = false;
     gpio_reset_pin(lcd.config.bus.stv);
 }
 
@@ -760,7 +782,7 @@ static void assign_lcd_parameters_from_config(
  * Allocate buffers for LCD driver operation.
  */
 static esp_err_t allocate_lcd_buffers() {
-    const uint32_t dma_flags = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+    uint32_t dma_flags = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
 
     /* AXI-GDMA burst=64 时 buffer 也按 64 对齐；AHB 描述符仍用 LCD_GDMA_DESC_ALIGN */
 #if defined(SOC_GDMA_TRIG_PERIPH_LCD0_BUS) && (SOC_GDMA_TRIG_PERIPH_LCD0_BUS == SOC_GDMA_BUS_AXI)
@@ -773,7 +795,8 @@ static esp_err_t allocate_lcd_buffers() {
     lcd.bb_behind_cache = true; // 内部 SRAM 也可能经 cache，与 esp_lcd RGB 一致
 #endif
     for (int i = 0; i < 2; i++) {
-        lcd.bounce_buffer[i] = heap_caps_aligned_calloc(bb_align, 1, lcd.bb_size, dma_flags);
+        lcd.bounce_buffer[i] =
+            heap_caps_aligned_calloc(bb_align, 1, lcd.bb_size, dma_flags);
         ESP_RETURN_ON_FALSE(lcd.bounce_buffer[i], ESP_ERR_NO_MEM, TAG, "install interrupt failed");
         if (lcd.bb_behind_cache) {
             esp_cache_msync(
@@ -1133,8 +1156,21 @@ static void log_lcd_suspects(void) {
 }
 #endif
 
-void IRAM_ATTR epd_lcd_start_frame() {
-    int initial_lines = min(LINE_BATCH, lcd.display_lines);
+void IRAM_ATTR epd_lcd_start_frame_at(const int y0_in, const int lines_in) {
+    int y0 = y0_in < 0 ? 0 : y0_in;
+    int lines = lines_in;
+    if (lines <= 0 || lines > lcd.display_lines) lines = lcd.display_lines;
+    // Clamp the height instead of shifting the start: a shifted drive lands
+    // on the wrong rows with no diagnostic. An empty or past-the-end window
+    // degrades to a full frame rather than stalling the pass.
+    if (y0 >= lcd.display_lines) {
+        y0 = 0;
+        lines = lcd.display_lines;
+    } else if (y0 + lines > lcd.display_lines) {
+        lines = lcd.display_lines - y0;
+    }
+    const bool windowed = y0 > 0 || lines < lcd.display_lines;
+    int initial_lines = min(LINE_BATCH, lines);
 
     // 用上一相 EOF 间隔反推行周期（bounce 行一组）
     // expect≈line_length_us*BOUNCE；若 avg≈2×expect → 实际行长约 2× 软件标定
@@ -1180,7 +1216,11 @@ void IRAM_ATTR epd_lcd_start_frame() {
     lcd_ll_stop(lcd.hal.dev);
     lcd_ll_clear_interrupt_status(lcd.hal.dev, lcd_ll_get_interrupt_status(lcd.hal.dev));
     lcd_ll_fifo_reset(lcd.hal.dev);
-    lcd_ll_enable_auto_next_frame(lcd.hal.dev, lcd.display_lines > LINE_BATCH);
+    // Shared with the ISR (fill_bounce_buffer, lcd_isr): written only after
+    // the stop, like every other field the ISR reads.
+    lcd.frame_y0 = y0;
+    lcd.frame_lines = lines;
+    lcd_ll_enable_auto_next_frame(lcd.hal.dev, lcd.frame_lines > LINE_BATCH);
 
     lcd.batches = 0;
     lcd.bb_eof_count = 0;
@@ -1221,7 +1261,52 @@ void IRAM_ATTR epd_lcd_start_frame() {
     }
 #endif
 
-    // enter a critical section to ensure the frame start timing is correct
+    if (windowed) {
+        // Windowed frame: reset the gate register, fast-skip it to the first
+        // driven row, then start the driven segment like a full frame does.
+        taskENTER_CRITICAL(&frame_start_spinlock);
+        gpio_set_level(lcd.config.bus.stv, 0);
+        start_ckv_cycles(1);  // one pulse passes under the reset, as in a full frame
+        esp_rom_delay_us(lcd.ckv_period_us);
+        gpio_set_level(lcd.config.bus.stv, 1);
+        taskEXIT_CRITICAL(&frame_start_spinlock);
+
+        const int skip = y0 > CKV_START_SLOP_LINES ? y0 - CKV_START_SLOP_LINES : 0;
+        if (skip > 0) {
+            // Interrupts stay enabled: a bottom-of-panel window skips ~1.4ms.
+            start_ckv_cycles_item(skip, s_ckv_item_fast);
+            // Wait out the skip by its completion event, not a fixed delay:
+            // the RMT adds loop overhead that varies with interrupt load, and
+            // the driven segment's start stops this channel — a mid-item stop
+            // truncates the skip and lands the window rows off. The bound is
+            // 4x the pulse time plus margin; if the event never appears,
+            // proceed as the old fixed-delay behavior would have.
+            rmt_ll_clear_interrupt_status(&RMT, RMT_LL_EVENT_TX_LOOP_END(RMT_CKV_CHAN));
+            int wait_us = skip * CKV_SKIP_PERIOD_US * 4 + 100;
+            while (wait_us > 0 && !(rmt_ll_tx_get_interrupt_status_raw(&RMT, RMT_CKV_CHAN) &
+                                    RMT_LL_EVENT_TX_LOOP_END(RMT_CKV_CHAN))) {
+                esp_rom_delay_us(5);
+                wait_us -= 5;
+            }
+        }
+
+        // enter a critical section to ensure the frame start timing is correct
+        taskENTER_CRITICAL(&frame_start_spinlock);
+        start_ckv_cycles(initial_lines + 5);
+        esp_rom_delay_us(lcd.ckv_period_us);
+        esp_rom_delay_us(lcd.config.ckv_high_time / 10);
+
+        lcd.frame_t0_us = esp_timer_get_time();
+        lcd_ll_clear_interrupt_status(lcd.hal.dev, lcd_ll_get_interrupt_status(lcd.hal.dev));
+        lcd_ll_enable_interrupt(
+            lcd.hal.dev, LCD_LL_EVENT_VSYNC_END | LCD_LL_EVENT_TRANS_DONE, true
+        );
+        lcd_ll_start(lcd.hal.dev);
+
+        taskEXIT_CRITICAL(&frame_start_spinlock);
+        return;
+    }
+
     taskENTER_CRITICAL(&frame_start_spinlock);
 
     // delay 1us is sufficient for DMA to pass data to LCD FIFO
@@ -1245,6 +1330,10 @@ void IRAM_ATTR epd_lcd_start_frame() {
     lcd_ll_start(lcd.hal.dev);
 
     taskEXIT_CRITICAL(&frame_start_spinlock);
+}
+
+void IRAM_ATTR epd_lcd_start_frame() {
+    epd_lcd_start_frame_at(0, lcd.display_lines);
 }
 
 #else

@@ -148,10 +148,6 @@ void epd_set_leading_skip(bool enable) {
     s_leading_skip_enabled = enable;
 }
 
-bool epd_get_leading_skip(void) {
-    return s_leading_skip_enabled;
-}
-
 void epd_leading_skip_discard(void) {
     s_present_for = NULL;
 }
@@ -274,7 +270,8 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
     int temperature,
     const bool* drawn_lines,
     const uint8_t* drawn_columns,
-    const EpdWaveform* waveform
+    const EpdWaveform* waveform,
+    const EpdRect* scan_window
 ) {
     if (waveform == NULL) {
         return EPD_DRAW_NO_PHASES_AVAILABLE;
@@ -313,6 +310,12 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
     if (crop_to.width < 0 || crop_to.height < 0) {
         return EPD_DRAW_INVALID_CROP;
     }
+    // A scan window narrows what the LCD streams, while every mask and the
+    // producer's row indexing stay absolute and full-panel: the window
+    // machinery below only works over a full-frame `area` (see
+    // get_buffer_params, whose max_y formula assumes it).
+    assert(scan_window == NULL || (area.x == 0 && area.y == 0 && area.width >= epd_width() &&
+                                   area.height >= epd_height()));
 
     const bool crop = (crop_to.width > 0 && crop_to.height > 0);
     if (crop
@@ -337,6 +340,7 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
         return EPD_DRAW_LOOKUP_NOT_IMPLEMENTED;
     }
     render_context.spatial_luts=NULL;
+    render_context.spatial_frame=NULL;
     render_context.spatial_bands=NULL;
     if(mode & MODE_SPATIAL_WIPE_GL) {
 #if defined(CONFIG_IDF_TARGET_ESP32S31) && defined(RENDER_METHOD_LCD)
@@ -347,10 +351,12 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
         const int orient=(mode>>13)&3;
         render_context.spatial_by_y=orient==0 || orient==3;
         const int axis=render_context.spatial_by_y ? epd_height() : epd_width();
-        render_context.spatial_luts=heap_caps_malloc(10*256,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+        render_context.spatial_luts=heap_caps_calloc(10,256,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+        render_context.spatial_frame=heap_caps_calloc(epd_width()/4,epd_height(),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
         render_context.spatial_bands=heap_caps_malloc(axis,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
-        if(!render_context.spatial_luts || !render_context.spatial_bands) {
+        if(!render_context.spatial_luts || !render_context.spatial_bands || !render_context.spatial_frame) {
             free(render_context.spatial_luts);free(render_context.spatial_bands);
+            free(render_context.spatial_frame);render_context.spatial_frame=NULL;
             render_context.spatial_luts=render_context.spatial_bands=NULL;
             return EPD_DRAW_FAILED_ALLOC;
         }
@@ -375,7 +381,13 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
 
     render_context.lines_prepared = 0;
     render_context.lines_consumed = 0;
-    render_context.lines_total = rounded_display_height();
+    render_context.scan_offset = scan_window != NULL ? scan_window->y : 0;
+    // A window streams exactly its own rows; arbitrary counts run fine (the
+    // measured key windows are not multiples of eight).
+    render_context.lines_total = scan_window != NULL
+                                      ? min(scan_window->height,
+                                            rounded_display_height() - render_context.scan_offset)
+                                      : rounded_display_height();
     int skip = 0;
     int tail = 0;
     if (s_leading_skip_enabled && waveform_phases != NULL && waveform_phases->phases > 1
@@ -410,6 +422,7 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
     report_prep_stack_watermarks();
 
     free(render_context.spatial_luts);free(render_context.spatial_bands);
+    free(render_context.spatial_frame);render_context.spatial_frame=NULL;
     render_context.spatial_luts=render_context.spatial_bands=NULL;
     if (render_context.error & EPD_DRAW_EMPTY_LINE_QUEUE) {
         ESP_LOGE("epdiy", "line buffer underrun occurred!");
@@ -548,16 +561,11 @@ void epd_renderer_init(enum EpdInitOptions options) {
     if (display != NULL && display->bus_width == 16) {
         queue_len = max(queue_len, 64);
     }
-#if defined(CONFIG_IDF_TARGET_ESP32S31) && defined(RENDER_METHOD_LCD)
-    // The S31 Metalio queue data lives in cached PSRAM. Keep a larger cushion
-    // there to absorb the PSRAM/cache latency while retaining the internal DMA
-    // bounce buffers that feed the LCD peripheral.
-    queue_len = max(queue_len, 256);
-#else
-    // FreeInk: 104, not the vendor's 128. The 192-row prefill needs 96 slots
-    // per producer; the saved internal RAM is used by the standby path.
+    // 流式预填约 127 行、两线程均分；128 行缓冲约 2～3ms，吃短毛刺（仍靠 panel busy 挡 WiFi）
+    // FreeInk: 104, not the vendor's 128. The 192-row prefill needs 96 slots per
+    // producer; the 24 rows saved per queue (~14.6 KB of internal RAM for both)
+    // pay for the light-sleep code the Metalio Plus standby needs.
     queue_len = max(queue_len, 104);
-#endif
     ESP_LOGD("epd", "line queue len=%d threads=%d (stream prefill)", queue_len, NUM_RENDER_THREADS);
 
     if (render_context.conversion_lut == NULL) {

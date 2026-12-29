@@ -1,0 +1,480 @@
+{
+  "repository": "https://github.com/Free-Ink/epdiy",
+  "commit": "76d3793abf81f0bf9a7c1818495cd76d7679314f",
+  "source": "src",
+  "sdk_repository": "https://github.com/Free-Ink/freeink-sdk",
+  "sdk_commit": "eb38ed492fd1280f591d292ed7a582ac1e466576",
+  "adaptations": [
+    "CloudZao waveform includes relocated from boards/common/display/epdiy/ to library include root; no waveform data or executable code changed.",
+    "Spatial GL prepares packed output rows before each LCD scan in a temporary PSRAM frame; feeders only copy rows during DMA. Waveform tables, phase count, band delays and direction are unchanged.",
+    "Spatial phase preparation reuses cached packed pixels for unchanged band action tables, computes horizontal spans once per phase, and compiles the preparation routine with O3; buffers start zeroed for a valid initial no-op cache.",
+    "A separate 24-phase ordinary Fast DU profile repeats phase 17 of the complete vendor DU table four additional times before its original closing phases 18/19. The original 20/14/8-phase tables, GC/GL and spatial AA profiles remain unchanged."
+  ],
+  "library_json_sha256": "19ce94b9bf42d65b77aa4d527b57d8419ae976283197c7a6fdc4f4545a9a9935",
+  "files": [
+    {
+      "destination": "Makefile",
+      "original_sha256": "fe507810479bcc849eb8d84424d7c1e35320317b529e976f3b91fee918158f44",
+      "installed_sha256": "fe507810479bcc849eb8d84424d7c1e35320317b529e976f3b91fee918158f44"
+    },
+    {
+      "destination": "board/epd_board.c",
+      "original_sha256": "3c4d8ee56cc5c9d68a24aeaa554abd238765d34466144dc533c6bf35ad5f4055",
+      "installed_sha256": "3c4d8ee56cc5c9d68a24aeaa554abd238765d34466144dc533c6bf35ad5f4055"
+    },
+    {
+      "destination": "board/epd_board_common.c",
+      "original_sha256": "a74e78419c781c0e4acf520c60c611d56658d9cb6afb465db905c8b2f6288408",
+      "installed_sha256": "a74e78419c781c0e4acf520c60c611d56658d9cb6afb465db905c8b2f6288408"
+    },
+    {
+      "destination": "board/epd_board_common.h",
+      "original_sha256": "e9c2426255186063988ddaa98d786d49c7df8f0d24a2a9c095b2d19309f1fb49",
+      "installed_sha256": "e9c2426255186063988ddaa98d786d49c7df8f0d24a2a9c095b2d19309f1fb49"
+    },
+    {
+      "destination": "board/epd_board_i2c.c",
+      "original_sha256": "8be63de7c1b4b95cd2666774f479e2ddbb57454cf27c5784db72f8b5de68d3be",
+      "installed_sha256": "8be63de7c1b4b95cd2666774f479e2ddbb57454cf27c5784db72f8b5de68d3be"
+    },
+    {
+      "destination": "board/epd_board_i2c.h",
+      "original_sha256": "53955e5072dd22c69658a8c2eb4a06415233f9ba33a0f77594dd45512ebedee9",
+      "installed_sha256": "53955e5072dd22c69658a8c2eb4a06415233f9ba33a0f77594dd45512ebedee9"
+    },
+    {
+      "destination": "board/epd_board_lilygo_t5_47.c",
+      "original_sha256": "7426640b6acbcdeaf21d1ca44abdba65455a57fe65d42a7bb942e487773731c7",
+      "installed_sha256": "7426640b6acbcdeaf21d1ca44abdba65455a57fe65d42a7bb942e487773731c7"
+    },
+    {
+      "destination": "board/epd_board_v2_v3.c",
+      "original_sha256": "315f2436cf6caeeeef93f21922685af2f914d3d3ae7443277b60fa7930526451",
+      "installed_sha256": "315f2436cf6caeeeef93f21922685af2f914d3d3ae7443277b60fa7930526451"
+    },
+    {
+      "destination": "board/epd_board_v4.c",
+      "original_sha256": "a6f63046a6beb1dffe5d852c33fcea0a7731d4f8bd4073d6af378663a579d84d",
+      "installed_sha256": "a6f63046a6beb1dffe5d852c33fcea0a7731d4f8bd4073d6af378663a579d84d"
+    },
+    {
+      "destination": "board/epd_board_v5.c",
+      "original_sha256": "c6ed2ca4e5170d412acd4b0e234abb6b3f687d2fc07f837c1cd8dca3570a20c0",
+      "installed_sha256": "c6ed2ca4e5170d412acd4b0e234abb6b3f687d2fc07f837c1cd8dca3570a20c0"
+    },
+    {
+      "destination": "board/epd_board_v6.c",
+      "original_sha256": "0e76c3f118b518a5b5673fd84fa09b880d75e07a8204d3f260929f8b72675e7b",
+      "installed_sha256": "0e76c3f118b518a5b5673fd84fa09b880d75e07a8204d3f260929f8b72675e7b"
+    },
+    {
+      "destination": "board/epd_board_v7.c",
+      "original_sha256": "7c45416561ac7e95eb4c16b0737976c8c8499c18c08958811d8d09b14862aefc",
+      "installed_sha256": "7c45416561ac7e95eb4c16b0737976c8c8499c18c08958811d8d09b14862aefc"
+    },
+    {
+      "destination": "board/epd_board_v7_103.c",
+      "original_sha256": "7ffbb89ec828f363f4ca4c96311661d97021bc2eb2fe8bf2564ac3eab8b5a826",
+      "installed_sha256": "7ffbb89ec828f363f4ca4c96311661d97021bc2eb2fe8bf2564ac3eab8b5a826"
+    },
+    {
+      "destination": "board/epd_board_v7_raw.c",
+      "original_sha256": "1abc97676e2e6519e6a74bbcc10bc7fff9e0785fb380049afca4c824c3fc399d",
+      "installed_sha256": "1abc97676e2e6519e6a74bbcc10bc7fff9e0785fb380049afca4c824c3fc399d"
+    },
+    {
+      "destination": "board/lilygo_board_s3.c",
+      "original_sha256": "fcfe45f3dade23ab5669cd4112cae969c50fc91154004188adb763bb52a14f43",
+      "installed_sha256": "fcfe45f3dade23ab5669cd4112cae969c50fc91154004188adb763bb52a14f43"
+    },
+    {
+      "destination": "board/pca9555.c",
+      "original_sha256": "71909763b8b35ea6eec4350919fc4d001c609837d6af7faca0c71a11b6309fef",
+      "installed_sha256": "71909763b8b35ea6eec4350919fc4d001c609837d6af7faca0c71a11b6309fef"
+    },
+    {
+      "destination": "board/pca9555.h",
+      "original_sha256": "31ec8afff822bf5acafb1b6bec2628418407361891aaa0ba1749d41e08f4783a",
+      "installed_sha256": "31ec8afff822bf5acafb1b6bec2628418407361891aaa0ba1749d41e08f4783a"
+    },
+    {
+      "destination": "board/tps65185.c",
+      "original_sha256": "43617f225bf0652e0da2bc4f012259eb02ab1f5a3355d388a2d4c64a29a94bf2",
+      "installed_sha256": "43617f225bf0652e0da2bc4f012259eb02ab1f5a3355d388a2d4c64a29a94bf2"
+    },
+    {
+      "destination": "board/tps65185.h",
+      "original_sha256": "8fd84097f98e5f55a273eccebd4e87ddc577fcd9386f420e03415175d0eaf219",
+      "installed_sha256": "8fd84097f98e5f55a273eccebd4e87ddc577fcd9386f420e03415175d0eaf219"
+    },
+    {
+      "destination": "board_specific.c",
+      "original_sha256": "a024072c346c16782cec8fee2973807553535e75222e27fc65c292031ce892fb",
+      "installed_sha256": "a024072c346c16782cec8fee2973807553535e75222e27fc65c292031ce892fb"
+    },
+    {
+      "destination": "builtin_waveforms.c",
+      "original_sha256": "e786204b6cd8cf7d75f77ec1836c1ca1244c4d24e593b3a5496cbb9a4481024e",
+      "installed_sha256": "e786204b6cd8cf7d75f77ec1836c1ca1244c4d24e593b3a5496cbb9a4481024e"
+    },
+    {
+      "destination": "diff.S",
+      "original_sha256": "54080051d353306303255846a4c8ee8cb1e0a7db65d2ccbbba118337e93392db",
+      "installed_sha256": "54080051d353306303255846a4c8ee8cb1e0a7db65d2ccbbba118337e93392db"
+    },
+    {
+      "destination": "displays.c",
+      "original_sha256": "18d8327406091bef6a165397c3367c8fec77b720ad862c736f99b35f020c1b21",
+      "installed_sha256": "18d8327406091bef6a165397c3367c8fec77b720ad862c736f99b35f020c1b21"
+    },
+    {
+      "destination": "epd_board.h",
+      "original_sha256": "7c0aa562d0990052fb6af8afc8cfd09b8fc169e4cc71a3d57449ce57d9a34a3a",
+      "installed_sha256": "7c0aa562d0990052fb6af8afc8cfd09b8fc169e4cc71a3d57449ce57d9a34a3a"
+    },
+    {
+      "destination": "epd_board_specific.h",
+      "original_sha256": "d13263a116330ee1362184f25fd0dec6acf4270410a541712d55420363429dd0",
+      "installed_sha256": "d13263a116330ee1362184f25fd0dec6acf4270410a541712d55420363429dd0"
+    },
+    {
+      "destination": "epd_display.h",
+      "original_sha256": "4792670598b679b4f51ab819ce1371285f7613273b714d8e260207bd7889de3f",
+      "installed_sha256": "4792670598b679b4f51ab819ce1371285f7613273b714d8e260207bd7889de3f"
+    },
+    {
+      "destination": "epd_highlevel.h",
+      "original_sha256": "a343847365e921f4a9b3d3c00208e863f7a73e50022279dcbe53bd124c7cc9aa",
+      "installed_sha256": "a343847365e921f4a9b3d3c00208e863f7a73e50022279dcbe53bd124c7cc9aa"
+    },
+    {
+      "destination": "epd_init_config.h",
+      "original_sha256": "f5b25652d412afd0329652b2a019860f405260aeea7da827eb3a4bacf87a5759",
+      "installed_sha256": "f5b25652d412afd0329652b2a019860f405260aeea7da827eb3a4bacf87a5759"
+    },
+    {
+      "destination": "epd_internals.h",
+      "original_sha256": "6cd965fe5e6a79d3afce8d98993adb6baff584b447e01f1c811ef3209550242f",
+      "installed_sha256": "6cd965fe5e6a79d3afce8d98993adb6baff584b447e01f1c811ef3209550242f"
+    },
+    {
+      "destination": "epdiy.c",
+      "original_sha256": "ca74f4cba289e15744a26f633a7450c2b9bf4b2a3a7471a890a3a98b5f4bc74b",
+      "installed_sha256": "ca74f4cba289e15744a26f633a7450c2b9bf4b2a3a7471a890a3a98b5f4bc74b"
+    },
+    {
+      "destination": "epdiy.h",
+      "original_sha256": "99520513943e8144992009382695b7174f350f1ea91bf99b6f8304ac4e904718",
+      "installed_sha256": "99520513943e8144992009382695b7174f350f1ea91bf99b6f8304ac4e904718"
+    },
+    {
+      "destination": "font.c",
+      "original_sha256": "c13ffd936259030efc3dc5828536a4a50e2bc0f2525c96af2c48aecd302180be",
+      "installed_sha256": "c13ffd936259030efc3dc5828536a4a50e2bc0f2525c96af2c48aecd302180be"
+    },
+    {
+      "destination": "hacks.cmake",
+      "original_sha256": "e6d93de680991b54508f9c4b87ac2fc05e61eb015ddb42b80c61a84574883b71",
+      "installed_sha256": "e6d93de680991b54508f9c4b87ac2fc05e61eb015ddb42b80c61a84574883b71"
+    },
+    {
+      "destination": "highlevel.c",
+      "original_sha256": "71895918997092131463c467f5336ff9c3cd80b1a6160b29ab31560e1b53de66",
+      "installed_sha256": "71895918997092131463c467f5336ff9c3cd80b1a6160b29ab31560e1b53de66"
+    },
+    {
+      "destination": "output_common/line_queue.c",
+      "original_sha256": "f282e808d441212b66ad7d710e988d9287e962f27d19ffbdf6f489756c3ea881",
+      "installed_sha256": "f282e808d441212b66ad7d710e988d9287e962f27d19ffbdf6f489756c3ea881"
+    },
+    {
+      "destination": "output_common/line_queue.h",
+      "original_sha256": "70cd54837772807c88ed5c4e83c788adde5b6bd73dc1a0f3b568427603b581a5",
+      "installed_sha256": "70cd54837772807c88ed5c4e83c788adde5b6bd73dc1a0f3b568427603b581a5"
+    },
+    {
+      "destination": "output_common/lut.S",
+      "original_sha256": "444e2ef37cab87050edb7d866b6a2b39a27bb96246b952870a6d3e1e775c6917",
+      "installed_sha256": "444e2ef37cab87050edb7d866b6a2b39a27bb96246b952870a6d3e1e775c6917"
+    },
+    {
+      "destination": "output_common/lut.c",
+      "original_sha256": "1f7ad152a7b78ba476de5dce3e20376ead0ddd3f073010ca86ae266474feb06d",
+      "installed_sha256": "1f7ad152a7b78ba476de5dce3e20376ead0ddd3f073010ca86ae266474feb06d"
+    },
+    {
+      "destination": "output_common/lut.h",
+      "original_sha256": "9f503986411c14d0eb69948f64eef78259ba25464279f199e1f834f237930c45",
+      "installed_sha256": "9f503986411c14d0eb69948f64eef78259ba25464279f199e1f834f237930c45"
+    },
+    {
+      "destination": "output_common/render_context.c",
+      "original_sha256": "7c034a2c2ac089e1c9c0ce6cda396c582695a03e36d5d6373a7c0b3456dad589",
+      "installed_sha256": "a1c9285673dbbe863cda5cd1cd0bfc1cbbaedd6b34548fbfb18fa8825fbb2066"
+    },
+    {
+      "destination": "output_common/render_context.h",
+      "original_sha256": "5b97de2b804d22e360b227fe98df3ef6d61a5e951d29335ed6ad274bbbf46485",
+      "installed_sha256": "a9f693484664447687c884f13b7015ae1ae6b2f41dca9c50f33f930442342bc5"
+    },
+    {
+      "destination": "output_common/render_method.c",
+      "original_sha256": "54c172369f09d58c19f08317c505b443b7f43add5f74d18ccc69f11874a262e8",
+      "installed_sha256": "54c172369f09d58c19f08317c505b443b7f43add5f74d18ccc69f11874a262e8"
+    },
+    {
+      "destination": "output_common/render_method.h",
+      "original_sha256": "195aee17880b3d9c0f35ada6e2ce7bae37ebd9ffe1d7f037a6ce6dfa275163f8",
+      "installed_sha256": "195aee17880b3d9c0f35ada6e2ce7bae37ebd9ffe1d7f037a6ce6dfa275163f8"
+    },
+    {
+      "destination": "output_common/riscv_ve.c",
+      "original_sha256": "80c79e59d672bc8f9b58256098a0efc3df4bc884feefbb6152ba0c0653537617",
+      "installed_sha256": "80c79e59d672bc8f9b58256098a0efc3df4bc884feefbb6152ba0c0653537617"
+    },
+    {
+      "destination": "output_common/rmt_compat.c",
+      "original_sha256": "7ba4edc3dc7331577016e68495d7d4b17543ff3458478c02584a8e40500f84a0",
+      "installed_sha256": "7ba4edc3dc7331577016e68495d7d4b17543ff3458478c02584a8e40500f84a0"
+    },
+    {
+      "destination": "output_common/rmt_compat.h",
+      "original_sha256": "35c9f289bf9b3182272e9415e97ec437ed2639cd43fc78c351ad5464eea49229",
+      "installed_sha256": "35c9f289bf9b3182272e9415e97ec437ed2639cd43fc78c351ad5464eea49229"
+    },
+    {
+      "destination": "output_common/spatial_wipe.h",
+      "original_sha256": "001a269b2fdd47508487fc81a113e27b0096744ba74c60214fce55fe6e5e4220",
+      "installed_sha256": "4517b7152bca659f414eda921ed5ef107a09ad9f674dd31f8c023fc8adc98594"
+    },
+    {
+      "destination": "output_common/white_border.h",
+      "original_sha256": "ad99e229dfc09fe0fe783b2e9f9c9e5c689942b424fe0db761265fa274cb3f1b",
+      "installed_sha256": "ad99e229dfc09fe0fe783b2e9f9c9e5c689942b424fe0db761265fa274cb3f1b"
+    },
+    {
+      "destination": "output_i2s/i2s_data_bus.c",
+      "original_sha256": "1b21435a1a4cb792240d521d08072b7bd0f6195417ba3fcd62a61c4f9a8b1366",
+      "installed_sha256": "1b21435a1a4cb792240d521d08072b7bd0f6195417ba3fcd62a61c4f9a8b1366"
+    },
+    {
+      "destination": "output_i2s/i2s_data_bus.h",
+      "original_sha256": "c02617db613bfd2aecf6e41d90248f06d83dc907b6d902bf7e2e1906da2b8ba7",
+      "installed_sha256": "c02617db613bfd2aecf6e41d90248f06d83dc907b6d902bf7e2e1906da2b8ba7"
+    },
+    {
+      "destination": "output_i2s/render_i2s.c",
+      "original_sha256": "2ee2889782bd90feeacbd4106d44e3650f8b2371ed80f0bdcd9c8b7b9f75ffe8",
+      "installed_sha256": "2ee2889782bd90feeacbd4106d44e3650f8b2371ed80f0bdcd9c8b7b9f75ffe8"
+    },
+    {
+      "destination": "output_i2s/render_i2s.h",
+      "original_sha256": "229dffbea1deec24bb7766c0a30414d15ca320816395a8bc4ca108f68df31d2c",
+      "installed_sha256": "229dffbea1deec24bb7766c0a30414d15ca320816395a8bc4ca108f68df31d2c"
+    },
+    {
+      "destination": "output_i2s/rmt_pulse.c",
+      "original_sha256": "29b17a6b015236241fb8265e87e1132191521315122294a6fbb94a7035969d8a",
+      "installed_sha256": "29b17a6b015236241fb8265e87e1132191521315122294a6fbb94a7035969d8a"
+    },
+    {
+      "destination": "output_i2s/rmt_pulse.h",
+      "original_sha256": "b3857c0bd96d0de6eea19de462ad8db075c59fd425ff6c6e39dd2ca089bb4f53",
+      "installed_sha256": "b3857c0bd96d0de6eea19de462ad8db075c59fd425ff6c6e39dd2ca089bb4f53"
+    },
+    {
+      "destination": "output_lcd/epdiy_idf6_compat.h",
+      "original_sha256": "604452703c0f5c6e937e327081f60322521bc555e8452376517fefcd52e7f947",
+      "installed_sha256": "604452703c0f5c6e937e327081f60322521bc555e8452376517fefcd52e7f947"
+    },
+    {
+      "destination": "output_lcd/idf-4-backports.h",
+      "original_sha256": "2d9b5caabec4927f27dbd588ca1802ddb09c5da1ce155f55270a4432eef54a0c",
+      "installed_sha256": "2d9b5caabec4927f27dbd588ca1802ddb09c5da1ce155f55270a4432eef54a0c"
+    },
+    {
+      "destination": "output_lcd/lcd_driver.c",
+      "original_sha256": "37b83c0d2fc16e17fc7498249b1aca6f2bc87a3f6299c29b8fa91f9cd3700f2d",
+      "installed_sha256": "37b83c0d2fc16e17fc7498249b1aca6f2bc87a3f6299c29b8fa91f9cd3700f2d"
+    },
+    {
+      "destination": "output_lcd/lcd_driver.h",
+      "original_sha256": "c7b6efd35901c6d5e75ec0ca91a0d5d7d1017e0ba60f43b056d61180a0ba27b0",
+      "installed_sha256": "c7b6efd35901c6d5e75ec0ca91a0d5d7d1017e0ba60f43b056d61180a0ba27b0"
+    },
+    {
+      "destination": "output_lcd/render_lcd.c",
+      "original_sha256": "464d2cab2b1af8d3e612a23ae6167a69ec353222e22b1cbc8d1ff148ef86494b",
+      "installed_sha256": "e6c94eeab45508b1a67b0e59b8812f1bbe1a2aa7c9cce91cd98d241a576c338a"
+    },
+    {
+      "destination": "output_lcd/render_lcd.h",
+      "original_sha256": "471118d9a4657a68616d561adc43c48419524579c88121ab1119a4ceb4076b5d",
+      "installed_sha256": "471118d9a4657a68616d561adc43c48419524579c88121ab1119a4ceb4076b5d"
+    },
+    {
+      "destination": "render.c",
+      "original_sha256": "58b9cd67418161111e2aa8169348f8c80eb4e19852576c3b36001532da36a179",
+      "installed_sha256": "58fdc5e0147a2c6280cb1b4677a3ffe39aba74ad08fffc47d3a21f9839095ab2"
+    },
+    {
+      "destination": "render.h",
+      "original_sha256": "23ee5d45efa948b946f2cb430bda39062b547abb387d75cb3a1b1e4c8747c3f8",
+      "installed_sha256": "23ee5d45efa948b946f2cb430bda39062b547abb387d75cb3a1b1e4c8747c3f8"
+    },
+    {
+      "destination": "waveforms/LICENSE.gray8",
+      "original_sha256": "b7147589048285d212950e284ba51bf31facb620764a7ea773129c76560c7cc0",
+      "installed_sha256": "b7147589048285d212950e284ba51bf31facb620764a7ea773129c76560c7cc0",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/LICENSE.gray8"
+    },
+    {
+      "destination": "waveforms/epdiy_ED047TC1.h",
+      "original_sha256": "40ff2bcce909678fbb870039a7f72537daf0f3446e4c82342d37ef0abaef3e84",
+      "installed_sha256": "40ff2bcce909678fbb870039a7f72537daf0f3446e4c82342d37ef0abaef3e84",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_ED047TC1.h"
+    },
+    {
+      "destination": "waveforms/epdiy_ED047TC2.h",
+      "original_sha256": "bf9eb98ee64df1c84802e505836c8e04081bbad9f8dbb7eb97412fc341e02e2a",
+      "installed_sha256": "bf9eb98ee64df1c84802e505836c8e04081bbad9f8dbb7eb97412fc341e02e2a",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_ED047TC2.h"
+    },
+    {
+      "destination": "waveforms/epdiy_ED060SC4.h",
+      "original_sha256": "52b9a676452a8b53466f42e55d15eb4466f95dc8a37e617a0ea232886bda1a43",
+      "installed_sha256": "52b9a676452a8b53466f42e55d15eb4466f95dc8a37e617a0ea232886bda1a43",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_ED060SC4.h"
+    },
+    {
+      "destination": "waveforms/epdiy_ED060SCT.h",
+      "original_sha256": "64d50cdccbc63636c87df55567133d5a7b77475aed22e1e55b906c6eee4ac5e0",
+      "installed_sha256": "64d50cdccbc63636c87df55567133d5a7b77475aed22e1e55b906c6eee4ac5e0",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_ED060SCT.h"
+    },
+    {
+      "destination": "waveforms/epdiy_ED060XC3.h",
+      "original_sha256": "bba3c12357a9797dc528d8723cdca259d6e1131bda5607e4870d74ecffeb100f",
+      "installed_sha256": "bba3c12357a9797dc528d8723cdca259d6e1131bda5607e4870d74ecffeb100f",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_ED060XC3.h"
+    },
+    {
+      "destination": "waveforms/epdiy_ED097OC4.h",
+      "original_sha256": "637d668ed8e15e3f429eb575cfcfcae74ace9552715e7556adf8be1e1fc378aa",
+      "installed_sha256": "637d668ed8e15e3f429eb575cfcfcae74ace9552715e7556adf8be1e1fc378aa",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_ED097OC4.h"
+    },
+    {
+      "destination": "waveforms/epdiy_ED097TC2.h",
+      "original_sha256": "70506a50c7c0f739f06b5da53fa1e2c3ef9746473deb203c618f2df9aac8c121",
+      "installed_sha256": "70506a50c7c0f739f06b5da53fa1e2c3ef9746473deb203c618f2df9aac8c121",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_ED097TC2.h"
+    },
+    {
+      "destination": "waveforms/epdiy_ED133UT2.h",
+      "original_sha256": "079008ab013bb62c42e57765d6c0e7112331d720eecd69bdb340c05e5607f170",
+      "installed_sha256": "079008ab013bb62c42e57765d6c0e7112331d720eecd69bdb340c05e5607f170",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_ED133UT2.h"
+    },
+    {
+      "destination": "waveforms/epdiy_NULL.h",
+      "original_sha256": "57504932bb5850ea79f2c6ac7aa0c8caa810d89150bd79e04008e5c412e89832",
+      "installed_sha256": "57504932bb5850ea79f2c6ac7aa0c8caa810d89150bd79e04008e5c412e89832",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/epdiy_NULL.h"
+    },
+    {
+      "destination": "waveforms/my_gray8_gc16.h",
+      "original_sha256": "6b60cf5fbf35c0363f3c0fe49e6d34aa3931d396215602f62690d2b6eaf0b0bd",
+      "installed_sha256": "994e495774e1bee3c9afd3c74443fca785b5afd1e1d7834ed5e30b6661da26b3",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_gray8_gc16.h"
+    },
+    {
+      "destination": "waveforms/my_gray8_gl16.h",
+      "original_sha256": "3965389330cfa996293dacef8553df109fa68c061a35b5e4c25445bebb59b6e6",
+      "installed_sha256": "8600568bfa941bb3e4e83f27945fc58e696340e913d3693c3a7778c9df2039ae",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_gray8_gl16.h"
+    },
+    {
+      "destination": "waveforms/my_waveform.c",
+      "original_sha256": "0fa7e582e74ca7d06d949ecdad819f9b74e8fbbdc1154959fc562ea31349bae8",
+      "installed_sha256": "80c30f3dab096b1fd028acb95a8753287333519d3920f924e31601b822e1ba05",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_waveform.c"
+    },
+    {
+      "destination": "waveforms/my_waveform.h",
+      "original_sha256": "6418ce450bc94134f887c5bb536cdf1bd833339c4298d08324bac666ba4d2547",
+      "installed_sha256": "d4d8b584db27449e35898a3e5bbbccdc4dde109d3d138e2e1d80c0568b2bfd14",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_waveform.h"
+    },
+    {
+      "destination": "waveforms/my_waveform_du.h",
+      "original_sha256": "455dea7931193bdee1539653599b18848f5d3bc964a865676621b5533fdbfa58",
+      "installed_sha256": "62ff83aeb2aae3048078f8d1c1d5bdcf24231b4b142d1893d566e64f496ee7db",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_waveform_du.h"
+    },
+    {
+      "destination": "waveforms/my_waveform_gc.h",
+      "original_sha256": "0d4bab132af8b66e33bc8820b842857ed2fc937de9d53d75f5203f9a742f7329",
+      "installed_sha256": "f8c7f1a79981f45025867461d2d7074859e343797fc5257fc4fe4740b07f497d",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_waveform_gc.h"
+    },
+    {
+      "destination": "waveforms/my_waveform_gl.h",
+      "original_sha256": "027622cb5ddb380bbdacdf14f58186718a957fb7268c947d7a8ace0882a28f4a",
+      "installed_sha256": "4eb2e37f55ba66da714c20266e21af1b9d8d3a462fdb5058c0584d004f3923f5",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_waveform_gl.h"
+    },
+    {
+      "destination": "waveforms/my_waveform_trim.c",
+      "original_sha256": "96ac7e8ea3773166ca304ee2c0edb9dc4aa80d81f08a393a0c3c3c5daafad920",
+      "installed_sha256": "96ac7e8ea3773166ca304ee2c0edb9dc4aa80d81f08a393a0c3c3c5daafad920",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_waveform_trim.c"
+    },
+    {
+      "destination": "waveforms/my_waveform_trim.h",
+      "original_sha256": "1e9360f7515290547f450a55fb0e2ea8abdfdf9a6c104c1fe0740bbc447947c0",
+      "installed_sha256": "5919e460faf9cd5ae23bb6df3e7b9f6f07bb1b0be3f6fad86c5ae6392d73445c",
+      "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+      "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
+      "source": "main/boards/common/display/epdiy/waveforms/my_waveform_trim.h"
+    }
+  ],
+  "waveform_repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
+  "waveform_commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4"
+}

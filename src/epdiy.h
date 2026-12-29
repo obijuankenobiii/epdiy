@@ -117,10 +117,6 @@ enum EpdDrawMode {
     // 普通差分刷新屏蔽同色驱动，DU 允许保留黑→黑补黑。
     // 全刷、恢复、测试及调理动画不使用此标记。
     MODE_SKIP_UNCHANGED = 0x8000,
-    // Differential GL16 cleanup: reinforce pure-black targets using the
-    // waveform's existing black-driving phases, while leaving gray/white
-    // same-color pixels undriven.
-    MODE_EQUALIZE_BLACK = 0x10000,
 };
 
 /** Display software rotation.
@@ -501,7 +497,7 @@ const EpdGlyph* epd_get_glyph(const EpdFont* font, uint32_t code_point);
  *
  * @param area: The area to darken / lighten.
  * @param time: The time in us to apply voltage to each pixel.
- * @param color: 1: lighten, 0: darken, 2: neutral (source data 0x00).
+ * @param color: 1: lighten, 0: darken.
  */
 void epd_push_pixels(EpdRect area, short time, int color);
 
@@ -530,6 +526,10 @@ void epd_push_pixels(EpdRect area, short time, int color);
  * non-zero.
  * @param waveform: The waveform information to use for drawing.
  *      If you don't have special waveforms, use `EPD_BUILTIN_WAVEFORM`.
+ * @param scan_window: rows to stream and scan; NULL scans the whole panel.
+ *      The data, drawn_lines and drawn_columns stay full-panel and are indexed
+ *      by absolute row, so a window only narrows what is streamed. Requires
+ *      a full-frame `area` (checked by assertion); the row indexing assumes it.
  * @returns `EPD_DRAW_SUCCESS` on sucess, a combination of error flags otherwise.
  */
 enum EpdDrawError epd_draw_base(
@@ -540,7 +540,8 @@ enum EpdDrawError epd_draw_base(
     int temperature,
     const bool* drawn_lines,
     const uint8_t* drawn_columns,
-    const EpdWaveform* waveform
+    const EpdWaveform* waveform,
+    const EpdRect* scan_window
 );
 
 /**
@@ -550,7 +551,6 @@ enum EpdDrawError epd_draw_base(
  * Lossless. Off by default.
  */
 void epd_set_leading_skip(bool enable);
-bool epd_get_leading_skip(void);
 /** Phases the last `epd_draw_base` skipped. */
 int epd_last_leading_skip(void);
 /** Idle phases the last `epd_draw_base` dropped from its end. */

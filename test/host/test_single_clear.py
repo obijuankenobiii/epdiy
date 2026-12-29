@@ -1,43 +1,27 @@
 #!/usr/bin/env python3
-"""Check the wake erase uses one black/white cycle and hold, and propagates faults."""
+"""Exercise the vendor's three-cycle recovery clear and every abort point."""
 from pathlib import Path
-import subprocess
-import tempfile
-source = (Path(__file__).resolve().parents[2] / "src/render.c").read_text()
-start = source.index("enum EpdDrawError epd_clear_once_checked(")
-end = source.index("void epd_renderer_init(", start)
-code = r"""
+import subprocess,tempfile
+s=(Path(__file__).resolve().parents[2]/'src/render.c').read_text()
+a=s.index('enum EpdDrawError epd_clear_checked(');b=s.index('void epd_renderer_init(',a)
+code=r"""
 #include <cassert>
-enum EpdDrawError { EPD_DRAW_SUCCESS, FAILED };
-struct { EpdDrawError error; } render_context;
-static int calls, failAt, blacks, whites, holds;
-static constexpr int clear_cycle_time=10;
-using EpdRect = int;
-void epd_clear_area_cycles(EpdRect, int, int);
-static int epd_full_screen() { return 0; }
-static void epd_push_pixels(int, int time, int color) {
-    assert(time==clear_cycle_time);
-    assert(color>=0 && color<=2);
-    if (color==0) { assert(whites==0 && holds==0); blacks++; }
-    else if (color==1) { assert(blacks==10 && holds==0); whites++; }
-    else { assert(blacks==10 && whites==10); holds++; }
-    if (++calls==failAt) render_context.error=FAILED;
+#include <cstdio>
+enum EpdDrawError{EPD_DRAW_SUCCESS,FAILED};
+struct{EpdDrawError error;}render_context;
+using EpdRect=int;constexpr int clear_cycle_time=15;
+int calls=0,failAt=0;void epd_clear_area_cycles(EpdRect,int,int);
+EpdRect epd_full_screen(){return 0;}
+void epd_push_pixels(EpdRect,int time,int color){
+ assert(time==15);int phase=calls%23;assert(color==(phase<10?0:phase<20?1:2));
+ if(++calls==failAt)render_context.error=FAILED;
 }
-""" + source[start:end] + r"""
-int main() {
-    assert(epd_clear_once_checked()==EPD_DRAW_SUCCESS);
-    assert(blacks==10 && whites==10 && holds==3);
-    for (int fault=1; fault<=23; fault++) {
-        calls=blacks=whites=holds=0; failAt=fault;
-        assert(epd_clear_once_checked()==FAILED);
-        assert(calls==fault);
-    }
-}
+"""+s[a:b]+r"""
+int main(){assert(epd_clear_checked()==EPD_DRAW_SUCCESS && calls==69);
+for(int fault=1;fault<=69;++fault){calls=0;failAt=fault;assert(epd_clear_checked()==FAILED && calls==fault);}
+puts("Vendor clear: three black/white/neutral cycles; all 69 fault positions propagate");}
 """
-with tempfile.TemporaryDirectory() as tmp:
-    cpp=Path(tmp)/"test.cpp"
-    cpp.write_text(code)
-    binary=Path(tmp)/"test"
-    subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", str(cpp), "-o", str(binary)], check=True)
-    subprocess.run([str(binary)], check=True)
-print("Single erase: black/white/hold sequence and every scan failure passed")
+with tempfile.TemporaryDirectory(prefix='vendor-clear-') as tmp:
+ p=Path(tmp);(p/'test.cpp').write_text(code)
+ subprocess.run(['c++','-std=c++17','-Wall','-Wextra','-Werror','-fsanitize=address,undefined',str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run([str(p/'test')],check=True)
