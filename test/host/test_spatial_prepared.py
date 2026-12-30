@@ -40,7 +40,7 @@ static void verify_profiles(void) {
         }
       }
       assert(dirty_bands<frames*10);
-      printf("Vendor animation speed %d: %d/%d band conversions; all cached output pixels match\n",speed,dirty_bands,frames*10);
+      printf("Animation speed %d: %d/%d band conversions; all cached output pixels match\n",speed,dirty_bands,frames*10);
     }
 }
 int main(void) {

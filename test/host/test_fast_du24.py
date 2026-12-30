@@ -52,10 +52,10 @@ int main(void) {
     assert(mode(&MY_WAVEFORM,2)->phases==48 && mode(&MY_WAVEFORM,5)->phases==48);
     assert(mode(my_waveform_fast_du(),1)->phases==14);
     assert(mode(my_waveform_short_du(),1)->phases==8);
-    const int expected_wipe_phases[]={68,57,45};
+    const int expected_wipe_phases[]={45,39,34};
     for(int speed=0;speed<3;++speed)
         assert(mode(my_waveform_wipe_gl(speed),5)->phases==expected_wipe_phases[speed]);
-    puts("Fast DU24: four extra drive phases for every changed endpoint; unchanged pixels and final two phases neutral; GC/GL and AA profiles preserved");
+    puts("Fast DU24: four extra drive phases for every changed endpoint; unchanged pixels and final two phases neutral; GC/GL and current animation profiles preserved");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='fast-du24-') as directory:

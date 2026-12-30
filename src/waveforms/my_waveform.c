@@ -363,7 +363,7 @@ static const EpdWaveform s_reveal_short_waveform = {
 };
 const EpdWaveform* my_waveform_wipe_reveal_short(void) { return s_reveal_short_data ? &s_reveal_short_waveform : NULL; }
 const EpdWaveform* my_waveform_wipe_gl(int profile) {
-    enum { PROFILE_COUNT = 3 }; // 清晰、均衡、快速
+    enum { PROFILE_COUNT = 3 }; // Slow (previous Fast), Normal, Fast
     static uint8_t (*data[PROFILE_COUNT])[16][4];
     static EpdWaveformPhases phases[PROFILE_COUNT];
     static const EpdWaveformPhases* ranges[PROFILE_COUNT];
@@ -372,24 +372,36 @@ const EpdWaveform* my_waveform_wipe_gl(int profile) {
     static EpdWaveform waves[PROFILE_COUNT];
     const int slot=profile>=0 && profile<PROFILE_COUNT ? profile : 0;
     if(waves[slot].num_modes) return &waves[slot];
-    const EpdWaveform* source=slot>=1 && my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
-    const int erase=slot>=2 ? 8 : MY_FULL_DU_FRAMES;
+    const EpdWaveform* source=my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
+    const int erase=8;
     const EpdWaveformPhases* gl=NULL;
     for(int m=0;m<source->num_modes;++m)
         if(source->mode_data[m]->type==5) gl=source->mode_data[m]->range_data[0];
     if(!gl || gl->phases>MY_FULL_GL16_FRAMES) return NULL;
-    data[slot]=heap_caps_malloc((erase+gl->phases)*16*4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    // This GL pass starts from white after DU erase. Its leading all-neutral
+    // phases drive nothing for any target. Keep the former Fast table exactly
+    // for Slow; remove only half/all of that gap for Normal/Fast. Retain every
+    // nonzero drive action and the closing holds at all speeds.
+    int leading=0;
+    for(;leading<gl->phases;++leading) {
+        int actions=0;
+        for(int to=0;to<16;++to) actions|=gl->luts[(leading*16+to)*4+3]&3;
+        if(actions) break;
+    }
+    const int skip=slot==0 ? 0 : slot==1 ? (leading+1)/2 : leading;
+    const int grayFrames=gl->phases-skip;
+    data[slot]=heap_caps_malloc((erase+grayFrames)*16*4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
     if(!data[slot]) return NULL;
-    memset(data[slot],0,(erase+gl->phases)*16*4);
+    memset(data[slot],0,(erase+grayFrames)*16*4);
     for(int to=0;to<16;++to) for(int old=0;old<16;++old) {
         for(int f=0;f<erase;++f)
-            lut_or(data[slot],f,to,old,lut_get(slot>=2 ? s_short_du_data : my_du_25_0_data,f,15,old));
-        for(int f=0;f<gl->phases;++f) {
-            const int action=(gl->luts[(f*16+to)*4+3])&3; // source white (15)
+            lut_or(data[slot],f,to,old,lut_get(s_short_du_data,f,15,old));
+        for(int f=0;f<grayFrames;++f) {
+            const int action=(gl->luts[((f+skip)*16+to)*4+3])&3; // source white (15)
             lut_or(data[slot],erase+f,to,old,action);
         }
     }
-    phases[slot]=(EpdWaveformPhases){.phases=erase+gl->phases,
+    phases[slot]=(EpdWaveformPhases){.phases=erase+grayFrames,
         .phase_times=NULL,.luts=(const uint8_t*)data[slot]};
     ranges[slot]=&phases[slot];
     modes[slot]=(EpdWaveformMode){.type=5,.temp_ranges=1,.range_data=&ranges[slot]};

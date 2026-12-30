@@ -10,7 +10,8 @@
     "Spatial phase preparation reuses cached packed pixels for unchanged band action tables, computes horizontal spans once per phase, and compiles the preparation routine with O3; buffers start zeroed for a valid initial no-op cache.",
     "A separate 24-phase ordinary Fast DU profile repeats phase 17 of the original immutable vendor DU table four additional times before its neutral closing phases 18/19. Extra drive affects changed endpoint pixels only; unchanged white and black remain neutral. Complete DU20/14/8, GC/GL and spatial AA profiles remain unchanged.",
     "Ordinary Fast uses the exact 20-phase mac-ganibo/epdiy c61789ac1bcc18fa8fc749c9795b46956a371e1a cleanup with full-frame MODE_DU coverage. The appended-neutral-phase trial was removed after reported light-gray texture. Ten white-to-white and five black-to-black conditioning pulses are retained. Gray drift/texture remains unresolved; current PMIC, LCD shutdown, sleep and AA handling are unchanged.",
-    "A stopped-frame pad-only parking API drives LCD data/control and CKV pins low, then restores existing GPIO/IOMUX routes before TPS power-up, matching vendor start order. It retains LCD/RMT/DMA clocks, allocations, queues and waveform timings; no logic-supply cutoff or per-frame peripheral reinitialization is performed."
+    "A stopped-frame pad-only parking API drives LCD data/control and CKV pins low, then restores existing GPIO/IOMUX routes before TPS power-up, matching vendor start order. It retains LCD/RMT/DMA clocks, allocations, queues and waveform timings; no logic-supply cutoff or per-frame peripheral reinitialization is performed.",
+    "Animation speed slots use the previous Fast 45-phase GL wipe as Slow, with Normal/Fast removing respectively six/eleven leading all-neutral from-white GL phases for 39/34 local phases (54/48/43 scans). All erase/gray drive actions and closing holds are retained; sweep staggering, B/W cleanup, panel timing and power/bus shutdown are unchanged. The shorter-erase/wider-band trial was reverted after user-reported text ghosting."
   ],
   "library_json_sha256": "19ce94b9bf42d65b77aa4d527b57d8419ae976283197c7a6fdc4f4545a9a9935",
   "files": [
@@ -423,7 +424,7 @@
     {
       "destination": "waveforms/my_waveform.c",
       "original_sha256": "0fa7e582e74ca7d06d949ecdad819f9b74e8fbbdc1154959fc562ea31349bae8",
-      "installed_sha256": "fd128c99478e504d5325c9e5366a7cf4f7ec7954914b938f41ce90103b85f535",
+      "installed_sha256": "77d5139354665efb4eba0db819f47636b14f1f8865661c3bf2d82266bd695b32",
       "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
       "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
       "source": "main/boards/common/display/epdiy/waveforms/my_waveform.c"
