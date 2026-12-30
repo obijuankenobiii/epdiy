@@ -66,3 +66,10 @@ void epd_lcd_abort_frame();
  * Set the LCD pixel clock frequency in MHz.
  */
 void epd_lcd_set_pixel_clock_MHz(int frequency);
+
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+// GPIO-only board hook: safe from the LCD ISR; no I2C, allocation or lock.
+void epd_metalio_frame_output(bool active);
+// Set only with LCD stopped. Disable returns ownership to normal board control.
+void epd_lcd_set_frame_output_blanking(bool enabled);
+#endif

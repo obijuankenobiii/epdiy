@@ -11,7 +11,18 @@
     "A separate 24-phase ordinary Fast DU profile repeats phase 17 of the original immutable vendor DU table four additional times before its neutral closing phases 18/19. Extra drive affects changed endpoint pixels only; unchanged white and black remain neutral. Complete DU20/14/8, GC/GL and spatial AA profiles remain unchanged.",
     "Ordinary Fast uses the exact 20-phase mac-ganibo/epdiy c61789ac1bcc18fa8fc749c9795b46956a371e1a cleanup with full-frame MODE_DU coverage. The appended-neutral-phase trial was removed after reported light-gray texture. Ten white-to-white and five black-to-black conditioning pulses are retained. Gray drift/texture remains unresolved; current PMIC, LCD shutdown, sleep and AA handling are unchanged.",
     "A stopped-frame pad-only parking API drives LCD data/control and CKV pins low, then restores existing GPIO/IOMUX routes before TPS power-up, matching vendor start order. It retains LCD/RMT/DMA clocks, allocations, queues and waveform timings; no logic-supply cutoff or per-frame peripheral reinitialization is performed.",
-    "Animation speed slots use the previous Fast 45-phase GL wipe as Slow, with Normal/Fast removing respectively six/eleven leading all-neutral from-white GL phases for 39/34 local phases (54/48/43 scans). All erase/gray drive actions and closing holds are retained; sweep staggering, B/W cleanup, panel timing and power/bus shutdown are unchanged. The shorter-erase/wider-band trial was reverted after user-reported text ghosting."
+    "Animation speed slots use the previous Fast 45-phase GL wipe as Slow, with Normal/Fast removing respectively six/eleven leading all-neutral from-white GL phases for 39/34 local phases (54/48/43 scans). All erase/gray drive actions and closing holds are retained; sweep staggering, B/W cleanup, panel timing and power/bus shutdown are unchanged. The shorter-erase/wider-band trial was reverted after user-reported text ghosting.",
+    "Text AA uses the existing conditioned DU20 white transition before its from-white GL gray actions, including unchanged white pixels. Animated profiles retain their gray actions and speed gaps (57/51/46 local phases); None uses full GL gray actions with only neutral lead-in removed and full-frame coverage. Spatial conversion now honors white-to-white waveform actions. One GL16 submission, no added GC16 reset, and existing power/bus shutdown retained. None appends three neutral release phases after the full GL drive.",
+    "Following improved cleanup but excessive latency/visible initial white, AA no longer rebases the whole page to white. Target black/white pixels use the proven conditioned DU20 transitions concurrently with gray pixels using the existing trimmed GL actual old-to-new transitions. Slow/Normal/Fast local phase counts are 48/42/37; None uses the same 37-phase transition table without spatial staggering. Ten white-to-white pulses, at least three neutral closing holds, all native gray levels, one submission and the existing shutdown path are retained.",
+    "After faint idle graying on direct AA, only the final white-ending conditioning pulse moves from local phase 18 to the final gray-drive phase 33. Earlier white cleanup, every black and native-gray action, immediate text onset, all pulse counts, scan count and three neutral closing holds are unchanged. This retention trial keeps the existing shutdown shared with stable Fast and adds no scan or white prepass.",
+    "Animated-only drift persisted after the local final-white-pulse trial. Spatial conversion now moves each band's existing last white-target action to the common final drive scan (last waveform drive plus nine stagger scans). Earlier white cleanup and every gray/black action remain band-local; pulse counts/order, animation geometry, scan count and three release scans are preserved. Non-spatial None, ordinary Fast and board shutdown are untouched. Physical retention remains a trial.",
+    "The user requests the previously confirmed two-transition native-AA behavior. Animated binary endpoint sequences are right-aligned 15 phases to overlap native gray drawing; gray targets retain the original vendor GL actions exactly. Unchanged-white conditioning shares the final-band timebase, with the common final white pulse and release holds retained. One-phase spatial staggering and all pulse counts remain; None/Fast-BW/HQ/shutdown are unchanged. This restores the saved combined-wipe app that the user previously reported as two visible stages, not the rejected single-animation gray trials.",
+    "The unchanged-white packing speedup was removed after the user reported minor gray drift. It preserved actions but shortened actual phase cadence. Restore the original four-word scalar packing and accepted two-transition native-AA schedule, synchronized white finish and release scans; no new waveform pulses, cleanup flashes, delay guesses or power changes are added.",
+    "Early-only spatial packing trial: unchanged-white shortcuts are limited to scans before the first native gray-from-white lightening action (Fast 24, Normal 29, Slow 35). From that boundary through final synchronized white and neutral release scans, the original scalar packer is used. The waveform, scan count/order, native gray tones, band geometry and shutdown are unchanged; no guessed delay or cleanup flash is added. S31 alone selects this path; other targets retain the original packer. Physical retention and speed remain to be checked.",
+    "None-AA feeder balance: keep the original 192-row fixed alternating prefill (96 per 104-slot queue), then use the existing atomic row counter to let either core claim the next row. Per-row FIFO owner is release/acquire published; unclaimed owners are invalid rather than stale parity. This addresses captured core-1-empty/core-0-ahead underruns without whole-frame preparation, new buffers/tasks, extra phases, pacing delays or LUT changes. Scope is the explicit S31 full-screen None-AA GL flag. Host queue/ISR simulation checks order and prefill safety under asymmetric load; hardware completion, speed and gray retention remain to be verified.",
+    "The user reports slight animated-AA gray drift on the early-prefix packing trial. Remove the remaining early white-word shortcuts and restore the original scalar packer for every spatial phase, preserving the previously clear two-transition waveform and synchronized final-white/neutral release scans. This restores the known-clear timing path rather than guessing a shutdown delay or adding a cleanup flash. Keep the independent None-AA balanced feeder and native italic glyph-compositing fix. Physical retention still needs verification; animated speed returns to the unaccelerated baseline.",
+    "Animated-AA speed/retention trial: restore the fast unchanged-white word/block packer while blanking Metalio XOE between actual scans. The LCD backend previously kept output enable high during phase preparation; unlike the vendor I2S end-frame path it only disabled at end of the whole cycle. Spatial GL now requests scan-boundary blanking; enable is a board GPIO-only hook immediately before physical LCD start and disable follows LCD/GDMA stop before frame-done publication. No ISR I2C, locks, delays, extra phases, pulse-table changes or rail changes. None/Fast/image-only paths do not enable blanking. Physical speed and retention require verification; this is not a confirmed drift fix.",
+    "Animated speed trial after the user still rejects ~1.60s latency: split cached spatial phase packing across the existing two feeder workers, each owning a contiguous cache-line-aligned row range. Controller builds changed-band LUTs; both prep jobs must acknowledge before scan jobs start. Reuse the existing phase frame (now 64-byte aligned), with a Metalio-only changed-band value in context padding. Preserve fast white packing, output blanking, all native phases/tones and final-white/neutral release. No extra task or second frame allocation. None-AA queue balance remains unchanged. Hardware speed/retention verification pending."
   ],
   "library_json_sha256": "19ce94b9bf42d65b77aa4d527b57d8419ae976283197c7a6fdc4f4545a9a9935",
   "files": [
@@ -168,7 +179,7 @@
     {
       "destination": "epdiy.h",
       "original_sha256": "99520513943e8144992009382695b7174f350f1ea91bf99b6f8304ac4e904718",
-      "installed_sha256": "99520513943e8144992009382695b7174f350f1ea91bf99b6f8304ac4e904718"
+      "installed_sha256": "de6fd537c829236840de68b6551ad901a947b311c567510793a0ccb4f735f3c1"
     },
     {
       "destination": "font.c",
@@ -213,12 +224,12 @@
     {
       "destination": "output_common/render_context.c",
       "original_sha256": "7c034a2c2ac089e1c9c0ce6cda396c582695a03e36d5d6373a7c0b3456dad589",
-      "installed_sha256": "a1c9285673dbbe863cda5cd1cd0bfc1cbbaedd6b34548fbfb18fa8825fbb2066"
+      "installed_sha256": "8c5217c099d26f66781dbc45f514d5093abc81a72e34a12491e7fb2d7ebb2bb5"
     },
     {
       "destination": "output_common/render_context.h",
       "original_sha256": "5b97de2b804d22e360b227fe98df3ef6d61a5e951d29335ed6ad274bbbf46485",
-      "installed_sha256": "a9f693484664447687c884f13b7015ae1ae6b2f41dca9c50f33f930442342bc5"
+      "installed_sha256": "54447f0330a5d5c4cc1ad3d93c76f0a57de9e021a94176b8ba099cdf527da337"
     },
     {
       "destination": "output_common/render_method.c",
@@ -248,7 +259,7 @@
     {
       "destination": "output_common/spatial_wipe.h",
       "original_sha256": "001a269b2fdd47508487fc81a113e27b0096744ba74c60214fce55fe6e5e4220",
-      "installed_sha256": "4517b7152bca659f414eda921ed5ef107a09ad9f674dd31f8c023fc8adc98594"
+      "installed_sha256": "95c1a1fdd2be1f73bef4385514c27498da35373446212b4ac70d3ea48532ccc5"
     },
     {
       "destination": "output_common/white_border.h",
@@ -298,27 +309,27 @@
     {
       "destination": "output_lcd/lcd_driver.c",
       "original_sha256": "37b83c0d2fc16e17fc7498249b1aca6f2bc87a3f6299c29b8fa91f9cd3700f2d",
-      "installed_sha256": "544011f7a6662ef844e6a827214e0767dca05f079da7262f5c07099367682ecd"
+      "installed_sha256": "7d990cb41bf84945cbbce22e3d3e9dd690807e546c9c7da292b423e356fde699"
     },
     {
       "destination": "output_lcd/lcd_driver.h",
       "original_sha256": "c7b6efd35901c6d5e75ec0ca91a0d5d7d1017e0ba60f43b056d61180a0ba27b0",
-      "installed_sha256": "9ee9cfbf5a8ed20db38cc78fa21e42564f5e6f4a6cd9e7037f4e34653e7bb9c9"
+      "installed_sha256": "90a13f152fc68b415e7bfdff80592e5609e48d639f157abfef0932bb5042b3ca"
     },
     {
       "destination": "output_lcd/render_lcd.c",
       "original_sha256": "464d2cab2b1af8d3e612a23ae6167a69ec353222e22b1cbc8d1ff148ef86494b",
-      "installed_sha256": "e6c94eeab45508b1a67b0e59b8812f1bbe1a2aa7c9cce91cd98d241a576c338a"
+      "installed_sha256": "ad18d007ef6b7e55acffa2b22caddaa018bafc72d9f11620c9693403c73dfe88"
     },
     {
       "destination": "output_lcd/render_lcd.h",
       "original_sha256": "471118d9a4657a68616d561adc43c48419524579c88121ab1119a4ceb4076b5d",
-      "installed_sha256": "471118d9a4657a68616d561adc43c48419524579c88121ab1119a4ceb4076b5d"
+      "installed_sha256": "214717978aaae36035fb019da17c3d25963590e3894a851b2cb793f55fb4c039"
     },
     {
       "destination": "render.c",
       "original_sha256": "58b9cd67418161111e2aa8169348f8c80eb4e19852576c3b36001532da36a179",
-      "installed_sha256": "58fdc5e0147a2c6280cb1b4677a3ffe39aba74ad08fffc47d3a21f9839095ab2"
+      "installed_sha256": "4eeb38105afd1925af46eca3d2d42db3c0bb40350cfce5fec5ca3fd92dcc898c"
     },
     {
       "destination": "render.h",
@@ -424,7 +435,7 @@
     {
       "destination": "waveforms/my_waveform.c",
       "original_sha256": "0fa7e582e74ca7d06d949ecdad819f9b74e8fbbdc1154959fc562ea31349bae8",
-      "installed_sha256": "77d5139354665efb4eba0db819f47636b14f1f8865661c3bf2d82266bd695b32",
+      "installed_sha256": "07815c6b216f362ce5f2afe5e357c488796faaaee8f7817386a8e2139fd328d2",
       "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
       "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
       "source": "main/boards/common/display/epdiy/waveforms/my_waveform.c"
@@ -432,7 +443,7 @@
     {
       "destination": "waveforms/my_waveform.h",
       "original_sha256": "6418ce450bc94134f887c5bb536cdf1bd833339c4298d08324bac666ba4d2547",
-      "installed_sha256": "5c6d4ecdbfce3ae866dbe8decf031856fed974d6fc2657f528ac650ef813d09a",
+      "installed_sha256": "82c95b0431bfa4387bfb7eb3ab6fd17f4bc80b61d7adee7393003a9a54d3ba8b",
       "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
       "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
       "source": "main/boards/common/display/epdiy/waveforms/my_waveform.h"

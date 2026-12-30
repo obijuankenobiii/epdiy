@@ -88,8 +88,12 @@ __attribute__((optimize("O3"))) void IRAM_ATTR prepare_context_for_next_frame(Re
         const uint16_t changed=epd_spatial_build(ctx->spatial_luts,phases,ctx->current_frame);
         // Finish spatial conversion before DMA starts. During a scan the S31
         // feeders only copy packed rows, avoiding per-pixel lookup underruns.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        ctx->spatial_changed=changed; // Workers pack after phase bookkeeping resets.
+#else
         epd_spatial_prepare_frame(ctx->data_ptr,ctx->spatial_frame,ctx->display_width,
             epd_height(),ctx->spatial_luts,ctx->spatial_bands,ctx->spatial_by_y,changed);
+#endif
     }
     else ctx->lut_build_func(ctx->conversion_lut, phases, ctx->current_frame);
 

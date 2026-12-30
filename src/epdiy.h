@@ -26,6 +26,11 @@ typedef struct {
     int height;
 } EpdRect;
 
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+/// Last completed stream's per-core row ownership; call after draw returns.
+void epd_get_feed_balance(int* core0,int* core1);
+#endif
+
 /// Global EPD driver options.
 enum EpdInitOptions {
     /// Use the default options.
@@ -117,6 +122,8 @@ enum EpdDrawMode {
     // 普通差分刷新屏蔽同色驱动，DU 允许保留黑→黑补黑。
     // 全刷、恢复、测试及调理动画不使用此标记。
     MODE_SKIP_UNCHANGED = 0x8000,
+    /// S31: share row production across cores after the bounded prefill.
+    MODE_BALANCED_FEED = 0x10000,
 };
 
 /** Display software rotation.

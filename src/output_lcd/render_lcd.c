@@ -46,7 +46,11 @@ retrieve_line_isr(RenderContext_t* ctx, uint8_t* buf) {
     if (ctx->lines_consumed >= ctx->lines_total) {
         return false;
     }
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+    int thread = __atomic_load_n(&ctx->line_threads[ctx->lines_consumed],__ATOMIC_ACQUIRE);
+#else
     int thread = ctx->line_threads[ctx->lines_consumed];
+#endif
     BaseType_t awoken = pdFALSE;
 
     // Queue commit is the authoritative release/acquire publication. A producer
@@ -97,6 +101,27 @@ static int s_prefill_lines = 192;
 static StaticSemaphore_t s_scan_lock_storage;
 static SemaphoreHandle_t s_scan_lock;
 
+// Keep initial ownership fixed: each 104-slot queue holds only 96 prefill
+// rows, so neither can fill before DMA starts. Thereafter either core may
+// generate the next row, balancing the core that also services LCD interrupts.
+static inline void prepare_feed_claims(RenderContext_t* ctx __attribute__((unused))) {
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+    if(ctx->mode & MODE_BALANCED_FEED) {
+        atomic_store_explicit(&ctx->lines_prepared,s_prefill_lines,memory_order_relaxed);
+        memset(ctx->line_threads,0xFF,ctx->lines_total);
+    }
+#endif
+}
+static inline int next_feed_line(RenderContext_t* ctx __attribute__((unused)),int* fixed) {
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+    if((ctx->mode & MODE_BALANCED_FEED) && *fixed>=s_prefill_lines)
+        return atomic_fetch_add_explicit(&ctx->lines_prepared,1,memory_order_relaxed);
+#endif
+    const int row=*fixed;
+    *fixed+=NUM_RENDER_THREADS;
+    return row;
+}
+
 // Serialize only task-side start/stop. Never hold an interrupt-disabled lock
 // while starting the LCD or waiting for a feeder on the other core.
 static void scan_lock(void) {
@@ -136,6 +161,31 @@ void epd_lcd_get_timing(int* average,int* minimum,int* maximum) {
     *maximum=__atomic_load_n(&last_phase_maximum,__ATOMIC_RELAXED);
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+__attribute__((optimize("O3"))) static void IRAM_ATTR prepare_spatial_rows(RenderContext_t* ctx,int worker) {
+    if(!atomic_load_explicit(&ctx->feed_cancelled,memory_order_acquire))
+        epd_spatial_prepare_worker(ctx->data_ptr,ctx->spatial_frame,ctx->display_width,epd_height(),
+            ctx->spatial_luts,ctx->spatial_bands,ctx->spatial_by_y,ctx->spatial_changed,worker);
+}
+void lcd_run_spatial_job(RenderContext_t* ctx,int worker,uint32_t job) {
+    if(job==EPD_LCD_SPATIAL_PREP_JOB)prepare_spatial_rows(ctx,worker);
+    else lcd_calculate_frame(ctx,worker);
+}
+static bool prepare_spatial_phase(RenderContext_t* ctx) {
+    for(int worker=0;worker<NUM_RENDER_THREADS;++worker)
+        xTaskNotify(ctx->feed_tasks[worker],EPD_LCD_SPATIAL_PREP_JOB,eSetValueWithOverwrite);
+    for(int worker=0;worker<NUM_RENDER_THREADS;++worker) {
+        if(xSemaphoreTake(ctx->feed_done_smphr[worker],pdMS_TO_TICKS(2000))!=pdTRUE) {
+            ESP_LOGE("epd_lcd","spatial preparation worker %d timeout",worker);
+            ctx->error|=EPD_DRAW_EMPTY_LINE_QUEUE;
+            atomic_store_explicit(&ctx->feed_cancelled,true,memory_order_release);
+            if(xSemaphoreTake(ctx->feed_done_smphr[worker],pdMS_TO_TICKS(2000))!=pdTRUE)abort();
+        }
+    }
+    return ctx->error==EPD_DRAW_SUCCESS;
+}
+#endif
+
 static void pace_phase(int64_t phase_start_us) {
     for (;;) {
         if (esp_timer_get_time() - phase_start_us >= EPD_MIN_PHASE_US) {
@@ -159,6 +209,9 @@ void lcd_do_update(RenderContext_t* ctx) {
     int scan_min=INT32_MAX,scan_max=0,eof_gap_max=0,eof_work_max=0;
     ctx->fault_reason=0;
     epd_set_mode(1);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    epd_lcd_set_frame_output_blanking((ctx->mode & MODE_SPATIAL_WIPE_GL)!=0);
+#endif
     ESP_LOGD("epd_lcd", "update %d frames, lines=%d (stream pace=%dus)", ctx->cycle_frames,
              ctx->lines_total, EPD_MIN_PHASE_US);
 
@@ -173,7 +226,11 @@ void lcd_do_update(RenderContext_t* ctx) {
         previous_phase_start=phase_start;
         epd_lcd_frame_done_cb((frame_done_func_t)handle_lcd_frame_done, ctx);
         prepare_context_for_next_frame(ctx);
+        prepare_feed_claims(ctx);
         atomic_store_explicit(&ctx->feed_cancelled, false, memory_order_release);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        if(ctx->spatial_luts && ctx->spatial_changed && !prepare_spatial_phase(ctx))break;
+#endif
 
         const int64_t t0 = esp_timer_get_time();
 
@@ -243,6 +300,9 @@ void lcd_do_update(RenderContext_t* ctx) {
     epd_lcd_frame_done_cb(NULL, NULL);
 
     epd_set_mode(0);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    epd_lcd_set_frame_output_blanking(false);
+#endif
     if (periods) {
         __atomic_store_n(&last_phase_average,(int)(period_total/periods),__ATOMIC_RELAXED);
         __atomic_store_n(&last_phase_minimum,period_min,__ATOMIC_RELAXED);
@@ -368,11 +428,16 @@ lcd_calculate_frame(RenderContext_t* ctx, int thread_id) {
 
     const int trigger_line = int_min(s_prefill_lines, ctx->lines_total-1);
 
-    // Fixed ownership bounds each producer to half the prefill. With dynamic
-    // claims one core can fill its 127-slot queue before a larger prefill starts.
-    for (l=thread_id; l<ctx->lines_total; l+=NUM_RENDER_THREADS) {
+    int fixed=thread_id;
+    for (l=next_feed_line(ctx,&fixed); l<ctx->lines_total; l=next_feed_line(ctx,&fixed)) {
         if (atomic_load_explicit(&ctx->feed_cancelled, memory_order_acquire)) return;
-        ctx->line_threads[l] = (uint8_t)thread_id;
+        // Publish the owner before its FIFO commit. Each producer claims rows
+        // in increasing order, so its queue head is always this row at consume.
+#if defined(CONFIG_IDF_TARGET_ESP32S31)
+        __atomic_store_n(&ctx->line_threads[l],(uint8_t)thread_id,__ATOMIC_RELEASE);
+#else
+        ctx->line_threads[l]=(uint8_t)thread_id;
+#endif
         // Stream line l carries image row scan_offset + l; queue bookkeeping
         // stays in stream-line order.
         const int row = ctx->scan_offset + l;

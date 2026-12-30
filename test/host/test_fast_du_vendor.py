@@ -47,7 +47,7 @@ int main(void) {
     }
     assert(mode(&MY_WAVEFORM,1)->phases==20);
     assert(mode(&MY_WAVEFORM,2)->phases==48 && mode(&MY_WAVEFORM,5)->phases==48);
-    const int wipe[]={45,39,34};
+    const int wipe[]={48,42,37};
     for(int speed=0;speed<3;++speed)assert(mode(my_waveform_wipe_gl(speed),5)->phases==wipe[speed]);
     puts("Original vendor DU: all 256 transitions/20 phases match; unchanged endpoints and closing phases neutral; GC/GL unchanged; animation profile lengths verified");
 }

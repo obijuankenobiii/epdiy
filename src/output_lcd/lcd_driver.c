@@ -240,6 +240,18 @@ void IRAM_ATTR epd_lcd_frame_done_cb(frame_done_func_t cb, void* payload) {
     lcd.frame_cb_payload = payload;
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+static bool s_frame_output_blanking;
+void epd_lcd_set_frame_output_blanking(bool enabled) {
+    __atomic_store_n(&s_frame_output_blanking,enabled,__ATOMIC_RELEASE);
+    if(enabled)epd_metalio_frame_output(false);
+}
+static inline void IRAM_ATTR frame_output_active(bool active) {
+    if(__atomic_load_n(&s_frame_output_blanking,__ATOMIC_ACQUIRE))
+        epd_metalio_frame_output(active);
+}
+#endif
+
 static IRAM_ATTR void lcd_finish_frame_from_isr(void) {
     if (lcd.frame_finishing) {
         return;
@@ -252,6 +264,9 @@ static IRAM_ATTR void lcd_finish_frame_from_isr(void) {
     lcd.line_source_cb = NULL;
     lcd_ll_stop(lcd.hal.dev);
     gdma_stop(lcd.dma_chan);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    frame_output_active(false);
+#endif
     lcd_ll_clear_interrupt_status(lcd.hal.dev, lcd_ll_get_interrupt_status(lcd.hal.dev));
     if (lcd.frame_done_cb != NULL) {
         lcd.frame_done_cb(lcd.frame_cb_payload);
@@ -1334,6 +1349,9 @@ void IRAM_ATTR epd_lcd_start_frame_at(const int y0_in, const int lines_in) {
         lcd_ll_enable_interrupt(
             lcd.hal.dev, LCD_LL_EVENT_VSYNC_END | LCD_LL_EVENT_TRANS_DONE, true
         );
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        frame_output_active(true);
+#endif
         lcd_ll_start(lcd.hal.dev);
 
         taskEXIT_CRITICAL(&frame_start_spinlock);
@@ -1360,6 +1378,9 @@ void IRAM_ATTR epd_lcd_start_frame_at(const int y0_in, const int lines_in) {
     lcd_ll_enable_interrupt(
         lcd.hal.dev, LCD_LL_EVENT_VSYNC_END | LCD_LL_EVENT_TRANS_DONE, true
     );
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    frame_output_active(true);
+#endif
     lcd_ll_start(lcd.hal.dev);
 
     taskEXIT_CRITICAL(&frame_start_spinlock);

@@ -144,6 +144,17 @@ static const uint8_t* s_present_for;
 static uint8_t s_first_active[256];
 static uint8_t s_last_active[256];
 
+#if defined(CONFIG_IDF_TARGET_ESP32S31) && defined(RENDER_METHOD_LCD)
+void epd_get_feed_balance(int* core0,int* core1) {
+    *core0=*core1=0;
+    for(int row=0;row<render_context.lines_total;++row) {
+        const uint8_t owner=render_context.line_threads[row];
+        if(owner==0)++*core0;
+        else if(owner==1)++*core1;
+    }
+}
+#endif
+
 void epd_set_leading_skip(bool enable) {
     s_leading_skip_enabled = enable;
 }
@@ -334,6 +345,14 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
     }
 #endif
 
+#if defined(CONFIG_IDF_TARGET_ESP32S31) && defined(RENDER_METHOD_LCD)
+    if((mode & MODE_BALANCED_FEED) &&
+       ((mode & MODE_SPATIAL_WIPE_GL) || !(mode & MODE_PACKING_1PPB_DIFFERENCE) ||
+        (mode & MODE_UNKNOWN_WAVEFORM)!=MODE_GL16 || scan_window ||
+        area.x || area.y || area.width!=epd_width() || area.height!=epd_height() ||
+        crop_to.x || crop_to.y || crop_to.width!=area.width || crop_to.height!=area.height))
+        return EPD_DRAW_INVALID_CROP;
+#endif
     LutFunctionPair lut_functions = find_lut_functions(mode, render_context.conversion_lut_size);
     if (lut_functions.build_func == NULL || lut_functions.lookup_func == NULL) {
         ESP_LOGE("epdiy", "no output lookup method found for your mode and LUT size!");
@@ -352,7 +371,7 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
         render_context.spatial_by_y=orient==0 || orient==3;
         const int axis=render_context.spatial_by_y ? epd_height() : epd_width();
         render_context.spatial_luts=heap_caps_calloc(10,256,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
-        render_context.spatial_frame=heap_caps_calloc(epd_width()/4,epd_height(),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+        render_context.spatial_frame=heap_caps_aligned_calloc(64,epd_width()/4,epd_height(),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
         render_context.spatial_bands=heap_caps_malloc(axis,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
         if(!render_context.spatial_luts || !render_context.spatial_bands || !render_context.spatial_frame) {
             free(render_context.spatial_luts);free(render_context.spatial_bands);
@@ -438,6 +457,10 @@ static void IRAM_ATTR render_thread(void* arg) {
     int thread_id = (int)arg;
 
     while (true) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS && defined(RENDER_METHOD_LCD)
+        const uint32_t job=ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        lcd_run_spatial_job(&render_context,thread_id,job);
+#else
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
 #ifdef RENDER_METHOD_LCD
@@ -450,6 +473,7 @@ static void IRAM_ATTR render_thread(void* arg) {
         }
 #endif
 
+#endif
         xSemaphoreGive(render_context.feed_done_smphr[thread_id]);
     }
 }

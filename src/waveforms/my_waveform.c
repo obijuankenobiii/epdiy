@@ -362,46 +362,58 @@ static const EpdWaveform s_reveal_short_waveform = {
     .num_modes=1,.num_temp_ranges=1,.mode_data=s_reveal_short_modes,.temp_intervals=my_waveform_intervals,
 };
 const EpdWaveform* my_waveform_wipe_reveal_short(void) { return s_reveal_short_data ? &s_reveal_short_waveform : NULL; }
-const EpdWaveform* my_waveform_wipe_gl(int profile) {
-    enum { PROFILE_COUNT = 3 }; // Slow (previous Fast), Normal, Fast
+static const EpdWaveform* text_aa_waveform(int slot) {
+    enum { PROFILE_COUNT = 4 }; // Slow, Normal, Fast, non-spatial AA
     static uint8_t (*data[PROFILE_COUNT])[16][4];
     static EpdWaveformPhases phases[PROFILE_COUNT];
     static const EpdWaveformPhases* ranges[PROFILE_COUNT];
     static EpdWaveformMode modes[PROFILE_COUNT];
     static const EpdWaveformMode* mode_ptrs[PROFILE_COUNT];
     static EpdWaveform waves[PROFILE_COUNT];
-    const int slot=profile>=0 && profile<PROFILE_COUNT ? profile : 0;
     if(waves[slot].num_modes) return &waves[slot];
     const EpdWaveform* source=my_waveform_fast() ? my_waveform_fast() : &MY_WAVEFORM;
-    const int erase=8;
+    my_waveform_conditioned_du();
     const EpdWaveformPhases* gl=NULL;
     for(int m=0;m<source->num_modes;++m)
         if(source->mode_data[m]->type==5) gl=source->mode_data[m]->range_data[0];
     if(!gl || gl->phases>MY_FULL_GL16_FRAMES) return NULL;
-    // This GL pass starts from white after DU erase. Its leading all-neutral
-    // phases drive nothing for any target. Keep the former Fast table exactly
-    // for Slow; remove only half/all of that gap for Normal/Fast. Retain every
-    // nonzero drive action and the closing holds at all speeds.
-    int leading=0;
-    for(;leading<gl->phases;++leading) {
-        int actions=0;
-        for(int to=0;to<16;++to) actions|=gl->luts[(leading*16+to)*4+3]&3;
-        if(actions) break;
-    }
-    const int skip=slot==0 ? 0 : slot==1 ? (leading+1)/2 : leading;
-    const int grayFrames=gl->phases-skip;
-    data[slot]=heap_caps_malloc((erase+grayFrames)*16*4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
-    if(!data[slot]) return NULL;
-    memset(data[slot],0,(erase+grayFrames)*16*4);
-    for(int to=0;to<16;++to) for(int old=0;old<16;++old) {
-        for(int f=0;f<erase;++f)
-            lut_or(data[slot],f,to,old,lut_get(s_short_du_data,f,15,old));
-        for(int f=0;f<grayFrames;++f) {
-            const int action=(gl->luts[((f+skip)*16+to)*4+3])&3; // source white (15)
-            lut_or(data[slot],erase+f,to,old,action);
+    // Keep the speed slots' existing 11/5/0-frame pacing, but erase no page
+    // to white first. Gray pixels use the vendor's actual old->new transition.
+    // White/black endpoints receive the proven DU conditioning concurrently.
+    const int lead=slot==0 ? 11 : slot==1 ? 5 : 0;
+    const int active=gl->phases>MY_FULL_DU_FRAMES ? gl->phases : MY_FULL_DU_FRAMES;
+    int grayLast=-1, whiteLast=-1, last=-1;
+    for(int f=0;f<active;++f) for(int to=0;to<16;++to) for(int old=0;old<16;++old) {
+        const int action=to==0 || to==15 ?
+            (f<MY_FULL_DU_FRAMES ? lut_get(s_conditioned_du_data,f,to,old) : 0) :
+            (f<gl->phases ? (gl->luts[(f*16+to)*4+old/4]>>(6-2*(old&3)))&3 : 0);
+        if(action) {
+            if(f>last) last=f;
+            if(to==15 && f>whiteLast) whiteLast=f;
+            if(to>0 && to<15 && f>grayLast) grayLast=f;
         }
     }
-    phases[slot]=(EpdWaveformPhases){.phases=erase+grayFrames,
+    // Two-transition profile: overlap binary text/cleanup with native AA.
+    // Preserve native gray pulse order and the synchronized white finish;
+    // non-spatial None retains the established timing.
+    const int endpointStart=slot<3 && grayLast>whiteLast ? grayLast-whiteLast : 0;
+    const int whiteFinish=grayLast>whiteLast ? grayLast : whiteLast;
+    const int frames=lead+(active>last+4 ? active : last+4);
+    data[slot]=heap_caps_malloc(frames*16*4,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(!data[slot]) return NULL;
+    memset(data[slot],0,frames*16*4);
+    for(int f=0;f<frames-lead;++f) for(int to=0;to<16;++to) for(int old=0;old<16;++old) {
+        int endpointFrame=f-endpointStart;
+        if(slot==3 && to==15 && whiteFinish>whiteLast) {
+            if(f==whiteLast) continue;
+            if(f==whiteFinish) endpointFrame=whiteLast;
+        }
+        const int action=to==0 || to==15 ?
+            (endpointFrame>=0 && endpointFrame<MY_FULL_DU_FRAMES ? lut_get(s_conditioned_du_data,endpointFrame,to,old) : 0) :
+            (f<gl->phases ? (gl->luts[(f*16+to)*4+old/4]>>(6-2*(old&3)))&3 : 0);
+        lut_or(data[slot],lead+f,to,old,action);
+    }
+    phases[slot]=(EpdWaveformPhases){.phases=frames,
         .phase_times=NULL,.luts=(const uint8_t*)data[slot]};
     ranges[slot]=&phases[slot];
     modes[slot]=(EpdWaveformMode){.type=5,.temp_ranges=1,.range_data=&ranges[slot]};
@@ -409,6 +421,12 @@ const EpdWaveform* my_waveform_wipe_gl(int profile) {
     waves[slot]=(EpdWaveform){.num_modes=1,.num_temp_ranges=1,
         .mode_data=&mode_ptrs[slot],.temp_intervals=my_waveform_intervals};
     return &waves[slot];
+}
+const EpdWaveform* my_waveform_wipe_gl(int profile) {
+    return text_aa_waveform(profile>=0 && profile<3 ? profile : 0);
+}
+const EpdWaveform* my_waveform_text_aa_none(void) {
+    return text_aa_waveform(3);
 }
 static void wipe_build(void) {
     // Waveform data is read before each scan into the INTERNAL conversion LUT.

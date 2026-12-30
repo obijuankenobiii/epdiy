@@ -70,6 +70,10 @@ typedef struct {
     uint8_t* spatial_frame;
     uint8_t* spatial_bands;
     bool spatial_by_y;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // Occupies existing alignment padding before the following function pointer.
+    uint16_t spatial_changed;
+#endif
 
     /// LUT lookup function. Must not be NULL.
     lut_func_t lut_lookup_func;

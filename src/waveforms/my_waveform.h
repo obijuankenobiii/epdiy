@@ -42,6 +42,9 @@ const EpdWaveform* my_waveform_wipe_reveal_short(void);
  */
 const EpdWaveform* my_waveform_wipe_gl(int profile);
 
+// Concurrent endpoint conditioning and differential GL grays, without spatial bands.
+const EpdWaveform* my_waveform_text_aa_none(void);
+
 #ifdef __cplusplus
 }
 #endif
