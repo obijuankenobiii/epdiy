@@ -23,7 +23,11 @@
     "The user reports slight animated-AA gray drift on the early-prefix packing trial. Remove the remaining early white-word shortcuts and restore the original scalar packer for every spatial phase, preserving the previously clear two-transition waveform and synchronized final-white/neutral release scans. This restores the known-clear timing path rather than guessing a shutdown delay or adding a cleanup flash. Keep the independent None-AA balanced feeder and native italic glyph-compositing fix. Physical retention still needs verification; animated speed returns to the unaccelerated baseline.",
     "Animated-AA speed/retention trial: restore the fast unchanged-white word/block packer while blanking Metalio XOE between actual scans. The LCD backend previously kept output enable high during phase preparation; unlike the vendor I2S end-frame path it only disabled at end of the whole cycle. Spatial GL now requests scan-boundary blanking; enable is a board GPIO-only hook immediately before physical LCD start and disable follows LCD/GDMA stop before frame-done publication. No ISR I2C, locks, delays, extra phases, pulse-table changes or rail changes. None/Fast/image-only paths do not enable blanking. Physical speed and retention require verification; this is not a confirmed drift fix.",
     "Animated speed trial after the user still rejects ~1.60s latency: split cached spatial phase packing across the existing two feeder workers, each owning a contiguous cache-line-aligned row range. Controller builds changed-band LUTs; both prep jobs must acknowledge before scan jobs start. Reuse the existing phase frame (now 64-byte aligned), with a Metalio-only changed-band value in context padding. Preserve fast white packing, output blanking, all native phases/tones and final-white/neutral release. No extra task or second frame allocation. None-AA queue balance remains unchanged. Hardware speed/retention verification pending.",
-    "Fast-only bounded-paper trial after the no-white-repeat control stayed white but cleanup was judged too weak: a separate Metalio PSRAM table copies the exact preferred conditioned DU20 and replaces only old-white to new-white actions with four white pulses at phases 12/14/16/18. All other 255 transitions, twenty phases and changed-pixel cleanup remain byte-identical; AA retains the immutable original reference. Allocation failure falls back to the original profile. The uninstalled AA finish-order trial was withdrawn. Physical cleanup and retention require verification."
+    "Fast-only bounded-paper trial after the no-white-repeat control stayed white but cleanup was judged too weak: a separate Metalio PSRAM table copies the exact preferred conditioned DU20 and replaces only old-white to new-white actions with four white pulses at phases 12/14/16/18. All other 255 transitions, twenty phases and changed-pixel cleanup remain byte-identical; AA retains the immutable original reference. Allocation failure falls back to the original profile. The uninstalled AA finish-order trial was withdrawn. Physical cleanup and retention require verification.",
+    "Permit MODE_BALANCED_FEED with full-screen spatial GL AA using the existing shared row claim/FIFO implementation. Preserve full-frame, difference-packing, GL16 and no-window validation. No phase, tone, waveform, packing, scan cadence or power-sequence changes. A draw-entry regression exercises the actual validator in all four orientations; adapter and queue models cover the matching submission and shared ownership. Hardware audio/AA verification pending.",
+    "Share 64-byte-aligned spatial preparation row tiles across the existing two workers instead of assigning half the page to each core. A worker occupied by I2S no longer owns a fixed half of every phase. Keep the preparation completion barrier, packed pixels, band LUTs, waveform actions, frame output blanking, phase count and shutdown unchanged. Add Metalio-only per-cycle stage timings and packing row counts for hardware validation. Parallel pixel tests run the production tile dispatcher, including a delayed second worker.",
+    "Metalio Plus reserves the 2560-byte spatial action LUT and 1216-byte band map in ordinary HP-SRAM BSS. MALLOC_CAP_INTERNAL also includes S31 LP SRAM (0x2e...), and audio-on panic registers showed both hot lookup pointers in that slow region. Restore original external worker stacks and remove failed row staging. Frame allocation, packing, all waveform actions and shutdown remain unchanged. Linked/live tables are at 0x2f02706c/0x2f026bac. Audio-on capture completed 46/46 scans with 1037\u20131118ms waveform runs, versus earlier 6.1\u20139.0s, and the user confirmed normal speed with continuous audio. No watchdog reset in this validation run; long-term physical gray retention is not established by these timings.",
+    "Metalio Plus idle-heap trial: retain queue pointer metadata in PSRAM and lease the same 104x304-byte internal scan rows per worker only during lcd_do_update. Allocate both queues before any feeder notification, roll back a partial allocation failure, and release only after callbacks detach/output off and every live feeder has acknowledged. DMA-capable internal storage excludes slow LP SRAM. Waveform, phase cadence, prefill/queue depth, scan ISR and shutdown are unchanged. With PSRAM-first application allocation and external task stacks, the loaded device measured 205,964 bytes internal free at Home; Dark Age playback measured 186,344 bytes; explicit audio close returned to 204,832 bytes at Home. Fast and 46-scan animated AA complete with result 0x0 in the final large-book capture. These runtime figures include reclaimed idle scan storage; scan storage is leased again during refresh."
   ],
   "library_json_sha256": "19ce94b9bf42d65b77aa4d527b57d8419ae976283197c7a6fdc4f4545a9a9935",
   "files": [
@@ -200,12 +204,12 @@
     {
       "destination": "output_common/line_queue.c",
       "original_sha256": "f282e808d441212b66ad7d710e988d9287e962f27d19ffbdf6f489756c3ea881",
-      "installed_sha256": "f282e808d441212b66ad7d710e988d9287e962f27d19ffbdf6f489756c3ea881"
+      "installed_sha256": "7843bb2633943c50199f5f8c8f98a16de11be51853d0170825e50385f6ee3a26"
     },
     {
       "destination": "output_common/line_queue.h",
       "original_sha256": "70cd54837772807c88ed5c4e83c788adde5b6bd73dc1a0f3b568427603b581a5",
-      "installed_sha256": "70cd54837772807c88ed5c4e83c788adde5b6bd73dc1a0f3b568427603b581a5"
+      "installed_sha256": "2e38ee4b93bdb370a53931c592b1351006bbf7716cfe802f2f4512dffb629f5a"
     },
     {
       "destination": "output_common/lut.S",
@@ -320,7 +324,7 @@
     {
       "destination": "output_lcd/render_lcd.c",
       "original_sha256": "464d2cab2b1af8d3e612a23ae6167a69ec353222e22b1cbc8d1ff148ef86494b",
-      "installed_sha256": "ad18d007ef6b7e55acffa2b22caddaa018bafc72d9f11620c9693403c73dfe88"
+      "installed_sha256": "2e3ce00b12d65fbc37dbce21e6a11796ca7327c47eb172a96dc7fdfb11a8ec77"
     },
     {
       "destination": "output_lcd/render_lcd.h",
@@ -330,7 +334,7 @@
     {
       "destination": "render.c",
       "original_sha256": "58b9cd67418161111e2aa8169348f8c80eb4e19852576c3b36001532da36a179",
-      "installed_sha256": "4eeb38105afd1925af46eca3d2d42db3c0bb40350cfce5fec5ca3fd92dcc898c"
+      "installed_sha256": "31e5e72d7a8f4f498d57e8aec3f614bee26b04908f236981cab11526052d8fae"
     },
     {
       "destination": "render.h",

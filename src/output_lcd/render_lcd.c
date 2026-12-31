@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 #include "../output_common/render_method.h"
 
@@ -162,16 +163,29 @@ void epd_lcd_get_timing(int* average,int* minimum,int* maximum) {
 }
 
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+static atomic_int s_spatial_next_row;
+static atomic_uint s_spatial_pack_rows[NUM_RENDER_THREADS];
 __attribute__((optimize("O3"))) static void IRAM_ATTR prepare_spatial_rows(RenderContext_t* ctx,int worker) {
-    if(!atomic_load_explicit(&ctx->feed_cancelled,memory_order_acquire))
-        epd_spatial_prepare_worker(ctx->data_ptr,ctx->spatial_frame,ctx->display_width,epd_height(),
-            ctx->spatial_luts,ctx->spatial_bands,ctx->spatial_by_y,ctx->spatial_changed,worker);
+    // Tile boundaries are cache-line aligned, so either core can take more
+    // work without sharing output cache lines with the audio-loaded core.
+    int tile=16;
+    const int height=epd_height();
+    while((tile*(ctx->display_width/4))&63)tile*=2;
+    while(!atomic_load_explicit(&ctx->feed_cancelled,memory_order_acquire)) {
+        const int first=atomic_fetch_add_explicit(&s_spatial_next_row,tile,memory_order_relaxed);
+        if(first>=height)break;
+        const int end=first+tile<height?first+tile:height;
+        epd_spatial_prepare_rows(ctx->data_ptr,ctx->spatial_frame,ctx->display_width,first,end,
+            ctx->spatial_luts,ctx->spatial_bands,ctx->spatial_by_y,ctx->spatial_changed);
+        atomic_fetch_add_explicit(&s_spatial_pack_rows[worker],end-first,memory_order_relaxed);
+    }
 }
 void lcd_run_spatial_job(RenderContext_t* ctx,int worker,uint32_t job) {
     if(job==EPD_LCD_SPATIAL_PREP_JOB)prepare_spatial_rows(ctx,worker);
     else lcd_calculate_frame(ctx,worker);
 }
 static bool prepare_spatial_phase(RenderContext_t* ctx) {
+    atomic_store_explicit(&s_spatial_next_row,0,memory_order_relaxed);
     for(int worker=0;worker<NUM_RENDER_THREADS;++worker)
         xTaskNotify(ctx->feed_tasks[worker],EPD_LCD_SPATIAL_PREP_JOB,eSetValueWithOverwrite);
     for(int worker=0;worker<NUM_RENDER_THREADS;++worker) {
@@ -196,6 +210,18 @@ static void pace_phase(int64_t phase_start_us) {
 }
 
 void lcd_do_update(RenderContext_t* ctx) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // No feeder is live before the update. On failure do not notify a worker
+    // or start LCD; release a partial lease and report an allocation failure.
+    for(int i=0;i<NUM_RENDER_THREADS;++i) {
+        if(!lq_acquire_buffers(&ctx->line_queues[i])) {
+            for(int j=0;j<NUM_RENDER_THREADS;++j)lq_release_buffers(&ctx->line_queues[j]);
+            ctx->error|=EPD_DRAW_FAILED_ALLOC;
+            return;
+        }
+    }
+#endif
+
     if (s_scan_lock == NULL) {
         s_scan_lock = xSemaphoreCreateMutexStatic(&s_scan_lock_storage);
         assert(s_scan_lock != NULL);
@@ -206,6 +232,10 @@ void lcd_do_update(RenderContext_t* ctx) {
     int completed_frames=0;
     // 复用驱动已有扫描计时，停止扫描后汇总；不在 ISR 内增加日志。
     int64_t scan_total=0;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    int64_t context_total=0,prep_total=0,wait_total=0,join_total=0,pace_total=0;
+    for(int i=0;i<NUM_RENDER_THREADS;++i)atomic_store_explicit(&s_spatial_pack_rows[i],0,memory_order_relaxed);
+#endif
     int scan_min=INT32_MAX,scan_max=0,eof_gap_max=0,eof_work_max=0;
     ctx->fault_reason=0;
     epd_set_mode(1);
@@ -229,10 +259,15 @@ void lcd_do_update(RenderContext_t* ctx) {
         prepare_feed_claims(ctx);
         atomic_store_explicit(&ctx->feed_cancelled, false, memory_order_release);
 #if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        const int64_t prep_start=esp_timer_get_time();
+        context_total+=prep_start-phase_start;
         if(ctx->spatial_luts && ctx->spatial_changed && !prepare_spatial_phase(ctx))break;
 #endif
 
         const int64_t t0 = esp_timer_get_time();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        prep_total+=t0-prep_start;
+#endif
 
         // start both feeder tasks；开扫由 feeder 预填够行后触发
         xTaskNotifyGive(ctx->feed_tasks[!xPortGetCoreID()]);
@@ -245,6 +280,10 @@ void lcd_do_update(RenderContext_t* ctx) {
             xSemaphoreTake(ctx->frame_done, 0);
         }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        const int64_t scan_return=esp_timer_get_time();
+        wait_total+=scan_return-t0;
+#endif
         for (int i = 0; i < NUM_RENDER_THREADS; i++) {
             if (xSemaphoreTake(ctx->feed_done_smphr[i], pdMS_TO_TICKS(2000)) != pdTRUE) {
                 ESP_LOGE("epd_lcd", "feed %d timeout @frame %d", i, k);
@@ -260,7 +299,14 @@ void lcd_do_update(RenderContext_t* ctx) {
             }
         }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        const int64_t join_end=esp_timer_get_time();
+        join_total+=join_end-scan_return;
+#endif
         pace_phase(phase_start);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        pace_total+=esp_timer_get_time()-join_end;
+#endif
 
         const int64_t period_us = esp_timer_get_time() - t0;
         if ((k & 3) == 0 || k + 1 == ctx->cycle_frames) {
@@ -304,6 +350,15 @@ void lcd_do_update(RenderContext_t* ctx) {
     epd_lcd_set_frame_output_blanking(false);
 #endif
     if (periods) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        if(ctx->mode & MODE_SPATIAL_WIPE_GL)
+            printf("[EPD-PROFILE] frames=%d completed=%d context_ms=%lld prep_ms=%lld scan_wait_ms=%lld join_ms=%lld pace_ms=%lld physical_scan_ms=%lld cycle_ms=%lld packed_rows=%u/%u\n",
+                ctx->cycle_frames,completed_frames,(long long)(context_total/1000),(long long)(prep_total/1000),
+                (long long)(wait_total/1000),(long long)(join_total/1000),(long long)(pace_total/1000),
+                (long long)(scan_total/1000),(long long)((esp_timer_get_time()-cycle_start)/1000),
+                atomic_load_explicit(&s_spatial_pack_rows[0],memory_order_relaxed),
+                atomic_load_explicit(&s_spatial_pack_rows[1],memory_order_relaxed));
+#endif
         __atomic_store_n(&last_phase_average,(int)(period_total/periods),__ATOMIC_RELAXED);
         __atomic_store_n(&last_phase_minimum,period_min,__ATOMIC_RELAXED);
         __atomic_store_n(&last_phase_maximum,period_max,__ATOMIC_RELAXED);
@@ -314,6 +369,11 @@ void lcd_do_update(RenderContext_t* ctx) {
         completed_frames ? (int)(scan_total/completed_frames) : 0,completed_frames ? scan_min : 0,scan_max,
         eof_gap_max,eof_work_max);
     }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // Callbacks are detached, LCD output is off, and all started feeders have
+    // acknowledged above. Nothing may retain a pointer into these scan rows.
+    for(int i=0;i<NUM_RENDER_THREADS;++i)lq_release_buffers(&ctx->line_queues[i]);
+#endif
 }
 
 __attribute__((optimize("O3"))) static bool IRAM_ATTR

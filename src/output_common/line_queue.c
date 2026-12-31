@@ -21,6 +21,13 @@ LineQueue_t lq_init(int queue_len, int element_size) {
     atomic_init(&queue.current, 0);
     atomic_init(&queue.last, 0);
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    // Retain only the pointer table while idle. The waveform owner acquires
+    // internal scan rows before notifying either feeder, then releases them
+    // after LCD stop and both feeder acknowledgements.
+    queue.bufs = heap_caps_calloc(queue.size, sizeof(uint8_t*), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    assert(queue.bufs != NULL);
+#else
     int elem_buf_size = ceil_div(element_size, 16) * 16;
 
     queue.bufs = calloc(queue.size, sizeof(uint8_t*));
@@ -36,16 +43,43 @@ LineQueue_t lq_init(int queue_len, int element_size) {
     ESP_LOGD("epd_dram", "line_q elems=%d×%d=%u B INTERNAL", queue.size, elem_buf_size,
              (unsigned)line_q_bytes);
 
+#endif
+
     return queue;
 }
 
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+bool lq_acquire_buffers(LineQueue_t* queue) {
+    if(queue->bufs[0])return true;
+    const size_t stride=ceil_div(queue->element_size,16)*16;
+    uint8_t* storage=heap_caps_aligned_alloc(16,queue->size*stride,MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    if(!storage)return false;
+    for(int i=0;i<queue->size;++i)queue->bufs[i]=storage+i*stride;
+    lq_reset(queue);
+    return true;
+}
+
+void lq_release_buffers(LineQueue_t* queue) {
+    if(!queue->bufs)return;
+    heap_caps_free(queue->bufs[0]);
+    memset(queue->bufs,0,queue->size*sizeof(uint8_t*));
+    lq_reset(queue);
+}
+#endif
+
 /// Deinitialize the line queue and free memory.
 void lq_free(LineQueue_t* queue) {
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    lq_release_buffers(queue);
+#else
     for (int i = 0; i < queue->size; i++) {
         heap_caps_free(queue->bufs[i]);
     }
-
+#endif
     free(queue->bufs);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    queue->bufs=NULL;
+#endif
 }
 
 uint8_t* IRAM_ATTR lq_current(LineQueue_t* queue) {

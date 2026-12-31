@@ -37,12 +37,16 @@ typedef struct {
     int feed_tasks[2],feed_done_smphr[2];
 } RenderContext_t;
 static int pending[2],acks[2],packed[2],scans,fail=-1,failed;
+static atomic_int s_spatial_next_row;
+static atomic_uint s_spatial_pack_rows[NUM_RENDER_THREADS];
+static int executing_worker;
 static RenderContext_t* active;
 int epd_height(void){return 684;}
-void epd_spatial_prepare_worker(const uint8_t* in,uint8_t* out,int width,int height,
-    const uint8_t* lut,const uint8_t* bands,int by_y,uint16_t changed,int worker) {
+void epd_spatial_prepare_rows(const uint8_t* in,uint8_t* out,int width,int first,int end,
+    const uint8_t* lut,const uint8_t* bands,int by_y,uint16_t changed) {
     (void)in;(void)out;(void)lut;(void)bands;(void)by_y;
-    assert(width==1216 && height==684 && changed==0x3FF);++packed[worker];
+    assert(width==1216 && first>=0 && end>first && end<=684 && changed==0x3FF);
+    assert((first*304)%64==0);++packed[executing_worker];
 }
 void lcd_calculate_frame(RenderContext_t* ctx,int worker){
     (void)ctx;(void)worker;
@@ -56,7 +60,7 @@ int xSemaphoreTake(int worker,int timeout){
     assert(timeout==2000);
     if(worker==fail && !failed){failed=1;return 0;}
     assert(pending[worker]==EPD_LCD_SPATIAL_PREP_JOB);
-    lcd_run_spatial_job(active,worker,pending[worker]);pending[worker]=0;++acks[worker];return pdTRUE;
+    executing_worker=worker;lcd_run_spatial_job(active,worker,pending[worker]);pending[worker]=0;++acks[worker];return pdTRUE;
 }
 '''
 for signature in ('static void IRAM_ATTR prepare_spatial_rows(', 'void lcd_run_spatial_job(',
@@ -68,7 +72,8 @@ int main(void){
         .feed_tasks={0,1},.feed_done_smphr={0,1}};active=&ctx;
     atomic_init(&ctx.feed_cancelled,false);
     assert(prepare_spatial_phase(&ctx));
-    assert(packed[0]==1 && packed[1]==1 && scans==0);
+    assert(packed[0]>0 && packed[1]==0 && scans==0);
+    assert(atomic_load(&s_spatial_pack_rows[0])==684 && atomic_load(&s_spatial_pack_rows[1])==0);
     lcd_run_spatial_job(&ctx,0,1);lcd_run_spatial_job(&ctx,1,1);assert(scans==2);
     for(int f=0;f<2;++f){
         fail=f;failed=0;ctx.error=0;atomic_store(&ctx.feed_cancelled,false);

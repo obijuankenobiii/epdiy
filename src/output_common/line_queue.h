@@ -21,6 +21,12 @@ LineQueue_t lq_init(int queue_len, int element_size);
 
 /// Deinitialize the line queue and free memory.
 void lq_free(LineQueue_t* queue);
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+// The LCD update owner leases scan storage only until all feeders have joined.
+bool lq_acquire_buffers(LineQueue_t* queue);
+void lq_release_buffers(LineQueue_t* queue);
+#endif
+
 
 /// Pointer to the next empty element in the line queue.
 ///

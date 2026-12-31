@@ -48,6 +48,22 @@ const int clear_cycle_time = 15;
     } while (0)
 
 static RenderContext_t render_context;
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+// MALLOC_CAP_INTERNAL includes S31 low-power SRAM (0x2e...), whose per-pixel
+// access is far slower. Audio pressure made these hot tables land there.
+// Ordinary BSS is HP SRAM (0x2f...); reserve just the small tables, not frames.
+static uint8_t spatial_fast_luts[10*256];
+static uint8_t spatial_fast_bands[1216];
+#endif
+
+static inline void release_spatial_buffers(void) {
+#if !FREEINK_DEVICE_METALIO_EINK4_PLUS
+    free(render_context.spatial_luts);free(render_context.spatial_bands);
+#endif
+    free(render_context.spatial_frame);render_context.spatial_frame=NULL;
+    render_context.spatial_luts=render_context.spatial_bands=NULL;
+}
+
 
 // ESP-IDF task stack sizes and high-water marks are both measured in bytes.
 enum {
@@ -347,7 +363,7 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
 
 #if defined(CONFIG_IDF_TARGET_ESP32S31) && defined(RENDER_METHOD_LCD)
     if((mode & MODE_BALANCED_FEED) &&
-       ((mode & MODE_SPATIAL_WIPE_GL) || !(mode & MODE_PACKING_1PPB_DIFFERENCE) ||
+       (!(mode & MODE_PACKING_1PPB_DIFFERENCE) ||
         (mode & MODE_UNKNOWN_WAVEFORM)!=MODE_GL16 || scan_window ||
         area.x || area.y || area.width!=epd_width() || area.height!=epd_height() ||
         crop_to.x || crop_to.y || crop_to.width!=area.width || crop_to.height!=area.height))
@@ -370,15 +386,24 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
         const int orient=(mode>>13)&3;
         render_context.spatial_by_y=orient==0 || orient==3;
         const int axis=render_context.spatial_by_y ? epd_height() : epd_width();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        if(axis>(int)sizeof(spatial_fast_bands))return EPD_DRAW_INVALID_CROP;
+        memset(spatial_fast_luts,0,sizeof(spatial_fast_luts));
+        render_context.spatial_luts=spatial_fast_luts;
+        render_context.spatial_bands=spatial_fast_bands;
+#else
         render_context.spatial_luts=heap_caps_calloc(10,256,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
-        render_context.spatial_frame=heap_caps_aligned_calloc(64,epd_width()/4,epd_height(),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
         render_context.spatial_bands=heap_caps_malloc(axis,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+#endif
+        render_context.spatial_frame=heap_caps_aligned_calloc(64,epd_width()/4,epd_height(),MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
         if(!render_context.spatial_luts || !render_context.spatial_bands || !render_context.spatial_frame) {
-            free(render_context.spatial_luts);free(render_context.spatial_bands);
-            free(render_context.spatial_frame);render_context.spatial_frame=NULL;
-            render_context.spatial_luts=render_context.spatial_bands=NULL;
+            release_spatial_buffers();
             return EPD_DRAW_FAILED_ALLOC;
         }
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+        printf("[EPD-MEM] spatial_luts=%p bands=%p frame=%p\n",(void*)render_context.spatial_luts,
+            (void*)render_context.spatial_bands,(void*)render_context.spatial_frame);
+#endif
         epd_spatial_bands(render_context.spatial_bands,axis,orient==0 || orient==2);
         frame_count+=9;
 #else
@@ -440,9 +465,7 @@ enum EpdDrawError IRAM_ATTR epd_draw_base(
 
     report_prep_stack_watermarks();
 
-    free(render_context.spatial_luts);free(render_context.spatial_bands);
-    free(render_context.spatial_frame);render_context.spatial_frame=NULL;
-    render_context.spatial_luts=render_context.spatial_bands=NULL;
+    release_spatial_buffers();
     if (render_context.error & EPD_DRAW_EMPTY_LINE_QUEUE) {
         ESP_LOGE("epdiy", "line buffer underrun occurred!");
     }

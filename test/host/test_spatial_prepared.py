@@ -7,6 +7,8 @@ root = Path(__file__).resolve().parents[2]
 code = r'''
 #include <assert.h>
 #include <pthread.h>
+#include <stdatomic.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,10 +16,40 @@ code = r'''
 #include "output_common/spatial_wipe.h"
 #include "waveforms/my_waveform.h"
 static uint8_t data[3][16][4],luts[2560],bands[1216];
+typedef struct {
+    atomic_bool feed_cancelled;
+    const uint8_t* data_ptr;
+    uint8_t *spatial_frame,*spatial_luts,*spatial_bands;
+    int display_width,spatial_by_y,spatial_changed;
+} RenderContext_t;
+static atomic_int s_spatial_next_row;
+static atomic_uint s_spatial_pack_rows[2];
+static atomic_bool first_worker_finished;
+static int test_height;
+static bool delay_second,asymmetric_tested;
+int epd_height(void){return test_height;}
+#ifndef IRAM_ATTR
+#define IRAM_ATTR
+#endif
+static void checked_rows(const uint8_t* input,uint8_t* output,int width,int first,int end,
+    const uint8_t* luts,const uint8_t* bands,int by_y,uint16_t changed){
+    assert(first>=0 && end>first && end<=test_height && (first*(width/4))%64==0);
+    epd_spatial_prepare_rows(input,output,width,first,end,luts,bands,by_y,changed);
+}
+#define epd_spatial_prepare_rows checked_rows
+/* PRODUCTION_WORKER */
+#undef epd_spatial_prepare_rows
 struct Job {const uint8_t* input;uint8_t* output;int width,height;const uint8_t* luts;const uint8_t* bands;int by_y;uint16_t changed;int worker;};
 static void* prepare_worker(void* arg) {
     const struct Job* j=arg;
-    epd_spatial_prepare_worker(j->input,j->output,j->width,j->height,j->luts,j->bands,j->by_y,j->changed,j->worker);
+    RenderContext_t ctx={.data_ptr=j->input,.spatial_frame=j->output,
+        .spatial_luts=(uint8_t*)j->luts,.spatial_bands=(uint8_t*)j->bands,
+        .display_width=j->width,.spatial_by_y=j->by_y,.spatial_changed=j->changed};
+    atomic_init(&ctx.feed_cancelled,false);
+    if(j->worker==1 && delay_second)
+        while(!atomic_load(&first_worker_finished))sched_yield();
+    prepare_spatial_rows(&ctx,j->worker);
+    if(j->worker==0)atomic_store(&first_worker_finished,true);
     return NULL;
 }
 static void verify_parallel_prepare(const uint8_t* input,uint8_t* output,int width,int height,
@@ -25,6 +57,12 @@ static void verify_parallel_prepare(const uint8_t* input,uint8_t* output,int wid
     const int size=width/4*height;
     uint8_t* reference=malloc(size);assert(reference);memcpy(reference,output,size);
     epd_spatial_prepare_frame(input,reference,width,height,luts,bands,by_y,changed);
+    test_height=height;
+    atomic_store(&s_spatial_next_row,0);
+    atomic_store(&s_spatial_pack_rows[0],0);atomic_store(&s_spatial_pack_rows[1],0);
+    atomic_store(&first_worker_finished,false);
+    delay_second=!asymmetric_tested && width==1216 && changed;
+    if(delay_second)asymmetric_tested=true;
     struct Job jobs[2];pthread_t threads[2];
     for(int i=0;i<2;++i) {
         jobs[i]=(struct Job){input,output,width,height,luts,bands,by_y,changed,i};
@@ -32,6 +70,8 @@ static void verify_parallel_prepare(const uint8_t* input,uint8_t* output,int wid
     }
     for(int i=0;i<2;++i)assert(!pthread_join(threads[i],NULL));
     assert(!memcmp(reference,output,size));free(reference);
+    assert(atomic_load(&s_spatial_pack_rows[0])+atomic_load(&s_spatial_pack_rows[1])==(unsigned)height);
+    if(delay_second)assert(atomic_load(&s_spatial_pack_rows[0])==(unsigned)height && !atomic_load(&s_spatial_pack_rows[1]));
 }
 
 // Independent scalar schedule: all gray/black actions remain band-local;
@@ -151,6 +191,12 @@ int main(void) {
     puts("Spatial finish: white pixels finish together; all pulse counts/order and gray/black timing preserved; cached rows match both axes/directions and neutral release holds");
 }
 '''
+backend=(root/'src/output_lcd/render_lcd.c').read_text()
+start=backend.index('static void IRAM_ATTR prepare_spatial_rows(')
+end=backend.index('{',start)+1;depth=1
+while depth:
+    depth+=(backend[end]=='{')-(backend[end]=='}');end+=1
+code=code.replace('/* PRODUCTION_WORKER */',backend[start:end])
 with tempfile.TemporaryDirectory(prefix='spatial-prepared-') as directory:
     path=Path(directory);(path/'test.c').write_text(code)
     (path/'esp_log.h').write_text('#define ESP_LOGW(...) ((void)0)\n')
