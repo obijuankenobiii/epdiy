@@ -25,7 +25,8 @@ for removed in ('g_powerOffTimer', 'setVcomActive(', 'my_waveform_matrix(', 'epd
     assert removed not in bridge, removed
 assert 'EPD_LUT_64K' in bridge and 'Fast-DU20Clean' in bridge
 assert 'my_waveform_conditioned_du()' in bridge
+assert 'my_waveform_fast_paper_finish()' in bridge
 assert 'my_waveform_strong_du()' not in bridge
 assert 'epd_hl_update_screen_full(&g_hl,MODE_DU,25)' in bridge
 assert 'my_waveform_fast_du()' not in bridge
-print('81 pinned vendor files verified (62 SDK core, 19 CloudZao waveform files); vendor scheduler/queues and LUT path active; restored conditioning isolated to Fast; local timer paths absent')
+print('81 pinned vendor files verified; vendor scheduler/queues and LUT path active; Fast-only unchanged-white control selected; AA reference and local-timer exclusions retained')

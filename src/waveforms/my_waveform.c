@@ -184,6 +184,34 @@ const EpdWaveform* my_waveform_conditioned_du(void) {
     return &s_conditioned_du_waveform;
 }
 
+const EpdWaveform* my_waveform_fast_paper_finish(void) {
+    const EpdWaveform* reference = my_waveform_conditioned_du();
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS
+    static EpdWaveformPhases phases = { .phases = MY_FULL_DU_FRAMES };
+    static const EpdWaveformPhases* ranges[] = { &phases };
+    static const EpdWaveformMode mode = { .type = 1, .temp_ranges = 1, .range_data = ranges };
+    static const EpdWaveformMode* modes[] = { &mode };
+    static const EpdWaveform waveform = {
+        .num_modes = 1, .num_temp_ranges = 1,
+        .mode_data = modes, .temp_intervals = my_waveform_intervals,
+    };
+    if (!phases.luts) {
+        uint8_t (*data)[16][4] = heap_caps_malloc(sizeof(s_conditioned_du_data),
+                                               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!data) return reference;
+        memcpy(data, s_conditioned_du_data, sizeof(s_conditioned_du_data));
+        // Keep a bounded paper finish instead of driving unchanged white
+        // ten times on every Fast update. All other transitions are copied.
+        for (int frame = 0; frame < MY_FULL_DU_FRAMES; ++frame)
+            lut_set(data, frame, 15, 15, frame >= 12 && frame <= 18 && !(frame & 1) ? 2 : 0);
+        phases.luts = (const uint8_t*)data;
+    }
+    return &waveform;
+#else
+    return reference;
+#endif
+}
+
 // 白底 15→15 源表全保持：挂在已有往白推的一相上再推 1 帧
 static void gl16_white_tick(uint8_t (*data)[16][4], int frames) {
     int tick = -1;

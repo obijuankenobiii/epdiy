@@ -30,6 +30,10 @@ const EpdWaveform* my_waveform_vendor_du(void);
 // Preferred c61789a cleanup: original 20-phase white/black conditioning.
 const EpdWaveform* my_waveform_conditioned_du(void);
 
+// Fast-only diagnostic: four late unchanged-white cleanup pulses, not ten.
+// The reference above remains immutable for AA and comparison.
+const EpdWaveform* my_waveform_fast_paper_finish(void);
+
 /** @brief 获取黑白切页的条带擦白与重绘波形 */
 const EpdWaveform* my_waveform_wipe_reveal(void);
 

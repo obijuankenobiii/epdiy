@@ -22,7 +22,8 @@
     "None-AA feeder balance: keep the original 192-row fixed alternating prefill (96 per 104-slot queue), then use the existing atomic row counter to let either core claim the next row. Per-row FIFO owner is release/acquire published; unclaimed owners are invalid rather than stale parity. This addresses captured core-1-empty/core-0-ahead underruns without whole-frame preparation, new buffers/tasks, extra phases, pacing delays or LUT changes. Scope is the explicit S31 full-screen None-AA GL flag. Host queue/ISR simulation checks order and prefill safety under asymmetric load; hardware completion, speed and gray retention remain to be verified.",
     "The user reports slight animated-AA gray drift on the early-prefix packing trial. Remove the remaining early white-word shortcuts and restore the original scalar packer for every spatial phase, preserving the previously clear two-transition waveform and synchronized final-white/neutral release scans. This restores the known-clear timing path rather than guessing a shutdown delay or adding a cleanup flash. Keep the independent None-AA balanced feeder and native italic glyph-compositing fix. Physical retention still needs verification; animated speed returns to the unaccelerated baseline.",
     "Animated-AA speed/retention trial: restore the fast unchanged-white word/block packer while blanking Metalio XOE between actual scans. The LCD backend previously kept output enable high during phase preparation; unlike the vendor I2S end-frame path it only disabled at end of the whole cycle. Spatial GL now requests scan-boundary blanking; enable is a board GPIO-only hook immediately before physical LCD start and disable follows LCD/GDMA stop before frame-done publication. No ISR I2C, locks, delays, extra phases, pulse-table changes or rail changes. None/Fast/image-only paths do not enable blanking. Physical speed and retention require verification; this is not a confirmed drift fix.",
-    "Animated speed trial after the user still rejects ~1.60s latency: split cached spatial phase packing across the existing two feeder workers, each owning a contiguous cache-line-aligned row range. Controller builds changed-band LUTs; both prep jobs must acknowledge before scan jobs start. Reuse the existing phase frame (now 64-byte aligned), with a Metalio-only changed-band value in context padding. Preserve fast white packing, output blanking, all native phases/tones and final-white/neutral release. No extra task or second frame allocation. None-AA queue balance remains unchanged. Hardware speed/retention verification pending."
+    "Animated speed trial after the user still rejects ~1.60s latency: split cached spatial phase packing across the existing two feeder workers, each owning a contiguous cache-line-aligned row range. Controller builds changed-band LUTs; both prep jobs must acknowledge before scan jobs start. Reuse the existing phase frame (now 64-byte aligned), with a Metalio-only changed-band value in context padding. Preserve fast white packing, output blanking, all native phases/tones and final-white/neutral release. No extra task or second frame allocation. None-AA queue balance remains unchanged. Hardware speed/retention verification pending.",
+    "Fast-only bounded-paper trial after the no-white-repeat control stayed white but cleanup was judged too weak: a separate Metalio PSRAM table copies the exact preferred conditioned DU20 and replaces only old-white to new-white actions with four white pulses at phases 12/14/16/18. All other 255 transitions, twenty phases and changed-pixel cleanup remain byte-identical; AA retains the immutable original reference. Allocation failure falls back to the original profile. The uninstalled AA finish-order trial was withdrawn. Physical cleanup and retention require verification."
   ],
   "library_json_sha256": "19ce94b9bf42d65b77aa4d527b57d8419ae976283197c7a6fdc4f4545a9a9935",
   "files": [
@@ -435,7 +436,7 @@
     {
       "destination": "waveforms/my_waveform.c",
       "original_sha256": "0fa7e582e74ca7d06d949ecdad819f9b74e8fbbdc1154959fc562ea31349bae8",
-      "installed_sha256": "07815c6b216f362ce5f2afe5e357c488796faaaee8f7817386a8e2139fd328d2",
+      "installed_sha256": "b94ddf4e63d1b61c49019bf44fa90f72994419adfe4c981c6dfb2e2663da0ab0",
       "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
       "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
       "source": "main/boards/common/display/epdiy/waveforms/my_waveform.c"
@@ -443,7 +444,7 @@
     {
       "destination": "waveforms/my_waveform.h",
       "original_sha256": "6418ce450bc94134f887c5bb536cdf1bd833339c4298d08324bac666ba4d2547",
-      "installed_sha256": "82c95b0431bfa4387bfb7eb3ab6fd17f4bc80b61d7adee7393003a9a54d3ba8b",
+      "installed_sha256": "4f5e68b0a5bb979416c6844a649bb6aa6adef4dfc877dafc77f1734892cba2bf",
       "repository": "https://github.com/CloudZao/Metalio-E-INK4-Plus",
       "commit": "8c3359f45a3ce88080d84ea584dce69afa112ff4",
       "source": "main/boards/common/display/epdiy/waveforms/my_waveform.h"
